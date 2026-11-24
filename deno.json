@@ -1,4 +1,7 @@
 {
+	"exclude": [
+		"tmp/"
+	],
 	"nodeModulesDir": "auto",
 	"minimumDependencyAge": {
 		"age": "P1D",

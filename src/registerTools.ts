@@ -38,7 +38,7 @@ import {
 	type WorkspaceDirectory,
 	type WorkspaceFeatures,
 	workspaceHasFeature,
-} from "./config.ts";
+} from "./workspaceRegistry.ts";
 import { tools } from "./contract.ts";
 import type { McpTool, McpToolAccess } from "./contract.ts";
 import { encodeToolResult } from "./sqlGuardrails.ts";
@@ -91,7 +91,7 @@ export interface McpToolInfo {
  *
  * Exported from THIS module rather than `contract.ts` on purpose: the hosted app's
  * boundary scan pins the set of mcp-local modules `apps/mcp` may import to exactly
- * `config.ts` and `registerTools.ts`, and the hosted planner needs each planned
+ * `workspaceRegistry.ts` and `registerTools.ts`, and the hosted planner needs each planned
  * call's access kind before dispatch. Frozen so a consumer cannot mutate the
  * registry's own view of itself.
  */

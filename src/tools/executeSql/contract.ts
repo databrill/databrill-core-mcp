@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import { SQL_FEATURE } from "../../config.ts";
+import { SQL_FEATURE } from "../../workspaceRegistry.ts";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import { executeSql } from "./execute.ts";
 import { DEFAULT_ROW_LIMIT, MAX_RESULT_BYTES, MAX_ROW_LIMIT, STATEMENT_TIMEOUT_MS } from "../../sqlGuardrails.ts";

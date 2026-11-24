@@ -21,7 +21,7 @@ import { Cause, Effect, Exit, type Scope } from "effect";
 import { causeIsEmpty, combineCauses } from "./effectCompat.ts";
 import { tryOrOperationError, tryPromiseOrOperationError } from "./effectErrors.ts";
 import postgres, { type Sql } from "postgres";
-import { type Config, resolveWorkspace } from "./config.ts";
+import { type Config, resolveWorkspace } from "./workspaceRegistry.ts";
 
 /** Construct a postgres client synchronously; connection I/O begins with its first query. */
 export function getSql(connectionString: string): Result.Result<Sql, Error> {

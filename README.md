@@ -14,7 +14,7 @@ src/
   registerTools.ts         # registerTools(server, getSql) — mounts tools on an MCP Server
   db.ts                    # registry-selected pools + explicit cleanup
   clientData.ts            # client-DB data layer (portable descendant of digest _shared)
-  config.ts                # workspace registry (DATABRILL_CONFIG) + explicit routing
+  workspaceRegistry.ts     # workspace registry (DATABRILL_CONFIG) + explicit routing
   startup.ts               # cwd-first environment loading and package-root fallback
   amazonConstants.ts       # marketplace facts (mirrored from the monorepo's canonical module)
   sqlGuardrails.ts         # execution guards shared by the four SQL tools

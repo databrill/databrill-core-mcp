@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import { TFL_INVENTORY_FEATURE } from "../../config.ts";
+import { TFL_INVENTORY_FEATURE } from "../../workspaceRegistry.ts";
 import { loadTflInventory } from "./load.ts";
 import type { LoadTflInventoryParams } from "./types.ts";
 

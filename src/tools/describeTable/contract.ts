@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import { SQL_FEATURE } from "../../config.ts";
+import { SQL_FEATURE } from "../../workspaceRegistry.ts";
 import { SUPPORTED_TABLE_NAME_RULE } from "../../tableNames.ts";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import { describeTable } from "./load.ts";

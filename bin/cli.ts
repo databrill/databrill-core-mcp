@@ -23,7 +23,7 @@ import {
 	summarizeConfig,
 	TFL_INVENTORY_FEATURE,
 	workspaceHasFeature,
-} from "../src/config.ts";
+} from "../src/workspaceRegistry.ts";
 import { acquireSqlProvider } from "../src/db.ts";
 import { describeTable } from "../src/tools/describeTable/load.ts";
 import { executeSql } from "../src/tools/executeSql/execute.ts";

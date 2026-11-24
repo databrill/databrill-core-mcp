@@ -14,7 +14,7 @@ import { runEffectPromiseExit } from "../src/effectCompat.ts";
 import { exitValue, tryOrOperationError, tryPromiseOrOperationError } from "../src/effectErrors.ts";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig } from "../src/workspaceRegistry.ts";
 import { acquireSqlProvider } from "../src/db.ts";
 import { registerTools } from "../src/registerTools.ts";
 import { loadStartupEnv, packageRoot } from "../src/startup.ts";

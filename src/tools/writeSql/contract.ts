@@ -1,5 +1,5 @@
 import type { Sql } from "postgres";
-import { SQL_WRITE_FEATURE } from "../../config.ts";
+import { SQL_WRITE_FEATURE } from "../../workspaceRegistry.ts";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import { MAX_RESULT_BYTES, MAX_ROW_LIMIT, STATEMENT_TIMEOUT_MS } from "../../sqlGuardrails.ts";
 import type { WriteSqlParams } from "./types.ts";
@@ -30,7 +30,7 @@ export const writeSqlTool = {
 	access: "write" as const,
 	description: "Run one write statement against this workspace's brand configuration tables (the brand_config_* " +
 		"tables: product families, ASIN-to-family and SKU mapping, the ontology, effective-dated attributes, and " +
-		"search-term categories and rules). " +
+		"search-term categories and rules, and spend aims). " +
 		"The statement commits " +
 		"only if the workspace's write role has been granted on the target table; pipeline data tables " +
 		`are refused by Postgres. Runs with a ${STATEMENT_TIMEOUT_MS}ms statement timeout and returns the ` +
