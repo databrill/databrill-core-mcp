@@ -109,10 +109,11 @@ The CLI and stdio programs finish with `Effect.scoped`; stdio acquires its serve
 scope, so server shutdown precedes pool teardown. Cleanup failures become defects and remain
 in the Cause alongside work failures and interruption.
 
-Effect is a public dependency pinned to 4.1.4. Consumers composing local package
-source must resolve the same Effect version: different versions have incompatible
-private iterator types. The database driver's own query objects and transaction
-callbacks retain their native contracts; owned tool programs remain Effects.
+Effect is a public dependency, on Effect 4, pinned exactly in `package.json`.
+Consumers composing local package source must resolve the same Effect version:
+different versions have incompatible private iterator types. The database
+driver's own query objects and transaction callbacks retain their native
+contracts; owned tool programs remain Effects.
 
 ## Workspace registry
 

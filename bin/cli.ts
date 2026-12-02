@@ -237,7 +237,7 @@ const program = Effect.gen(function* () {
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
-	).pipe(Command.withDescription("Fetch Search Query Performance: our-vs-market shares + top keywords"));
+	).pipe(Command.withDescription("Fetch Search Query Performance: our-vs-market counts and shares + top keywords"));
 
 	const loadRankCommand = Command.make(
 		"loadRank",

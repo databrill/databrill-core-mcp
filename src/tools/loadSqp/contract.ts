@@ -63,11 +63,14 @@ function parseParams(args: Record<string, unknown>): Result.Result<LoadSqpParams
 export const loadSqpTool = {
 	name: "loadSqp",
 	description:
-		"Fetch Search Query Performance: our-vs-market impressions, clicks, and purchases per period (with share %), " +
-		"plus the top search queries by market impressions. Each keyword row carries all six counts — market and ours " +
-		"for impressions, clicks and purchases — so a market CTR or CVR is an exact division of two of them; never " +
-		"invert a rounded share, and never use Amazon's per-search click or purchase rate, which is computed " +
-		"against search volume rather than impressions. Rows whose search term Amazon's report leaves empty are " +
+		"Fetch Search Query Performance per period and for the top search queries by market impressions. Period rows " +
+		"and keyword rows carry the same fields: ourImpressions, marketImpressions, ourClicks, marketClicks, ourCartAdds, " +
+		"marketCartAdds, ourPurchases and marketPurchases, with our share of each as impressionShare, clickShare, " +
+		"cartAddShare and purchaseShare. A share is a fraction, not a percentage (0.12 means 12%), rounded to 4 " +
+		"significant figures, and null when the market count is 0. Market CTR is marketClicks / marketImpressions, cart-add " +
+		"rate marketCartAdds / marketClicks and conversion rate marketPurchases / marketClicks; never use Amazon's " +
+		"per-search click, cart-add or purchase rate, which is computed against search volume rather than " +
+		"impressions. Rows whose search term Amazon's report leaves empty are " +
 		"excluded from both the period totals and the keyword list: the empty term stands for a different, unnamed " +
 		"search in each period and marketplace, so it cannot be added up like a named term. Bucketed by the report's " +
 		"WEEK or MONTH timeUnit, across the requested marketplaces. Reads the client DB " +

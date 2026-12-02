@@ -3,7 +3,7 @@
  * family-scoped) to multi-marketplace with an optional product filter.
  *
  * SQP is Amazon's Search Query Performance report: for each (search query, ASIN,
- * period) it gives our counts and the whole-market totals, so "share" = ours/market.
+ * period) it gives our counts and the whole-market totals, so a share is ours / market.
  * The whole-market totals are repeated identically on every ASIN row of a
  * (search query, marketplace, period) group and must never be summed across ASINs
  * — see the grain rule in `load.ts`.
@@ -17,47 +17,48 @@ export const DEFAULT_KEYWORD_LIMIT = 25;
 export const MAX_KEYWORD_LIMIT = 200;
 export type SqpTimeUnit = typeof VALID_SQP_TIME_UNITS[number];
 
-/** Our-vs-market totals for one marketplace in one SQP period. */
-export interface SqpPeriodRow {
-	readonly country: string;
-	readonly marketplaceId: string;
-	readonly period: string; // dateFirst of the SQP period (YYYY-MM-DD)
-	readonly ourImpr: number;
-	readonly marketImpr: number;
-	readonly ourClicks: number;
-	readonly marketClicks: number;
-	readonly ourPurchases: number;
-	readonly marketPurchases: number;
-	readonly imprShare: number; // percent
-	readonly clickShare: number; // percent
-	readonly purchShare: number; // percent
-}
-
 /**
- * One search query aggregated across the scope, with our share of the market.
+ * Our and the market's impressions, clicks, cart adds and purchases, each with
+ * our share of the market. Period rows and keyword rows carry the same fields.
  *
- * All six counts are returned, not just the shares, so a caller can compute an
- * exact market CTR (`mktClicks / mktImpr`) and CVR (`mktPurch / mktClicks`).
- * Inverting a share instead (`ourClicks / (clickShare / 100)`) inherits the
- * `round3` error — severe at small shares — and is undefined when the share is 0.
+ * A share is a fraction, not a percentage (0.12 is 12%): our count divided by
+ * the market count, rounded to 4 significant figures, and null when the market
+ * count is 0. The counts are exact, so a caller can divide them for more
+ * precision or for a market rate: market CTR is marketClicks / marketImpressions,
+ * cart-add rate marketCartAdds / marketClicks, and conversion rate
+ * marketPurchases / marketClicks.
  *
  * A market rate must be derived from these counts and NEVER from Amazon's
- * per-search click or purchase rate, which the report computes against the
- * query's search volume rather than its impressions, so it does not combine
+ * per-search click, cart-add or purchase rate, which the report computes against
+ * the query's search volume rather than its impressions, so it does not combine
  * with impression counts into a market CTR. The table does not store it.
  * The `dbl-metrics-sqp` skill gives the same warning.
  */
-export interface SqpKeywordRow {
-	readonly q: string;
-	readonly mktImpr: number;
-	readonly ourImpr: number;
-	readonly imprShare: number; // percent
-	readonly mktClicks: number;
+export interface SqpCounts {
+	readonly ourImpressions: number;
+	readonly marketImpressions: number;
+	readonly impressionShare: number | null;
 	readonly ourClicks: number;
-	readonly clickShare: number; // percent
-	readonly mktPurch: number;
-	readonly ourPurch: number;
-	readonly purchShare: number; // percent
+	readonly marketClicks: number;
+	readonly clickShare: number | null;
+	readonly ourCartAdds: number;
+	readonly marketCartAdds: number;
+	readonly cartAddShare: number | null;
+	readonly ourPurchases: number;
+	readonly marketPurchases: number;
+	readonly purchaseShare: number | null;
+}
+
+/** Our-vs-market counts and shares for one marketplace in one SQP period. */
+export interface SqpPeriodRow extends SqpCounts {
+	readonly country: string;
+	readonly marketplaceId: string;
+	readonly period: string; // dateFirst of the SQP period (YYYY-MM-DD)
+}
+
+/** One search query's counts and shares, aggregated across the scope. */
+export interface SqpKeywordRow extends SqpCounts {
+	readonly q: string;
 }
 
 export interface LoadSqpParams {

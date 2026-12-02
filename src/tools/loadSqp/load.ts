@@ -1,6 +1,6 @@
 /**
- * loadSqp — Search Query Performance: our-vs-market impressions/clicks/purchases
- * per period, plus the top search queries by market impressions. Generalized
+ * loadSqp — Search Query Performance: our-vs-market impressions/clicks/cart adds/
+ * purchases per period, plus the top search queries by market impressions. Generalized
  * from the original `querySqpWeekly` / `querySqpKeywords` (which were US-only).
  *
  * Reads `amzreport_SEARCH_QUERY_PERFORMANCE`, which is pre-aggregated by the
@@ -16,7 +16,7 @@
  * columns, `SUM` on the `asin*` ones), then an outer roll-up that sums both
  * across search queries, periods and marketplaces as the output grain requires.
  * Summing the `total*` columns directly multiplies the market denominator by the
- * number of our ASINs ranking for each term, so every share this tool reports
+ * number of our ASINs ranking for each term, so every share derived from these counts
  * comes out smaller than the truth by that same factor.
  *
  * The `products` filter stays inside the CTE, so a term the filtered ASIN set
@@ -54,9 +54,9 @@ import {
 	type LoadSqpParams,
 	type LoadSqpResult,
 	MAX_KEYWORD_LIMIT,
+	type SqpCounts,
 	type SqpKeywordRow,
 	type SqpPeriodRow,
-	type SqpTimeUnit,
 	VALID_SQP_TIME_UNITS,
 } from "./types.ts";
 
@@ -64,12 +64,46 @@ function fail(msg: string): Result.Result<never, Error> {
 	return Result.fail(new Error(msg));
 }
 
-function round3(n: number): number {
-	return Math.round(n * 1000) / 1000;
+/** Our count over the market's, as a fraction rounded to 4 significant figures; null when the market count is 0. */
+function share(ours: number, market: number): number | null {
+	return market > 0 ? Number((ours / market).toPrecision(4)) : null;
 }
 
-function share(part: number, whole: number): number {
-	return whole > 0 ? round3((part / whole) * 100) : 0;
+/** The summed counts both output queries select, under the same aliases. */
+interface SqpCountColumns {
+	readonly ourImpressions: string;
+	readonly marketImpressions: string;
+	readonly ourClicks: string;
+	readonly marketClicks: string;
+	readonly ourCartAdds: string;
+	readonly marketCartAdds: string;
+	readonly ourPurchases: string;
+	readonly marketPurchases: string;
+}
+
+function sqpCounts(r: SqpCountColumns): SqpCounts {
+	const ourImpressions = Number(r.ourImpressions);
+	const marketImpressions = Number(r.marketImpressions);
+	const ourClicks = Number(r.ourClicks);
+	const marketClicks = Number(r.marketClicks);
+	const ourCartAdds = Number(r.ourCartAdds);
+	const marketCartAdds = Number(r.marketCartAdds);
+	const ourPurchases = Number(r.ourPurchases);
+	const marketPurchases = Number(r.marketPurchases);
+	return {
+		ourImpressions,
+		marketImpressions,
+		impressionShare: share(ourImpressions, marketImpressions),
+		ourClicks,
+		marketClicks,
+		clickShare: share(ourClicks, marketClicks),
+		ourCartAdds,
+		marketCartAdds,
+		cartAddShare: share(ourCartAdds, marketCartAdds),
+		ourPurchases,
+		marketPurchases,
+		purchaseShare: share(ourPurchases, marketPurchases),
+	};
 }
 
 /** Validate keywordLimit: a whole number from 1 to MAX_KEYWORD_LIMIT; above the maximum is rejected, not clamped. */
@@ -92,11 +126,16 @@ export function parseKeywordLimit(value: number | undefined): Result.Result<numb
 
 export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect<LoadSqpResult, Error> {
 	return Effect.gen(function* () {
-		if (!params.stores) return yield* Effect.fromResult(fail("stores is required"));
-		if (!params.when) return yield* Effect.fromResult(fail("when is required"));
+		if (!params.stores) {
+			return yield* Effect.fromResult(fail("stores is required"));
+		}
+		if (!params.when) {
+			return yield* Effect.fromResult(fail("when is required"));
+		}
 
-		const timeUnit = (params.timeUnit ? params.timeUnit.toUpperCase() : "WEEK") as SqpTimeUnit;
-		if (!VALID_SQP_TIME_UNITS.includes(timeUnit)) {
+		const requestedTimeUnit = params.timeUnit ? params.timeUnit.toUpperCase() : "WEEK";
+		const timeUnit = VALID_SQP_TIME_UNITS.find((value) => value === requestedTimeUnit);
+		if (timeUnit === undefined) {
 			return yield* Effect.fromResult(
 				fail(`Unknown timeUnit '${params.timeUnit}'. Valid: ${VALID_SQP_TIME_UNITS.join(", ")}`),
 			);
@@ -109,33 +148,31 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 		let asins: ProductSelection | null = null;
 		if (params.products) {
 			asins = yield* resolveProductsForStores(params.products, sql, stores);
-			if (asins.size === 0) return yield* Effect.fromResult(fail("products resolved to zero ASINs"));
+			if (asins.size === 0) {
+				return yield* Effect.fromResult(fail("products resolved to zero ASINs"));
+			}
 		}
-		// One builder for the whole invocation, built before the CTE: it is where a
-		// future `.withSchema(workspaceSchema)` would attach.
 		const db = createCanonicalQueryBuilder();
 
-		// The market-grain CTE, shared by both statements below. The two original
-		// templates spelled its GROUP BY in a different column ORDER, which does not
-		// affect the result, so one builder serves both; each statement compiles its
-		// own copy of the CTE text with its own placeholder numbering.
 		let perQuery = db
 			.selectFrom("amzreport_SEARCH_QUERY_PERFORMANCE")
 			.select((eb) => [
 				"marketplaceId",
 				"dateFirst",
 				"searchQuery",
-				eb.fn.sum<string | null>(eb.ref("asinImpressionCount")).as("our_impr"),
-				eb.fn.sum<string | null>(eb.ref("asinClickCount")).as("our_clicks"),
-				eb.fn.sum<string | null>(eb.ref("asinPurchaseCount")).as("our_purch"),
+				eb.fn.sum<string>(eb.ref("asinImpressionCount")).as("ourImpressions"),
+				eb.fn.sum<string>(eb.ref("asinClickCount")).as("ourClicks"),
+				eb.fn.sum<string>(eb.ref("asinCartAddCount")).as("ourCartAdds"),
+				eb.fn.sum<string>(eb.ref("asinPurchaseCount")).as("ourPurchases"),
 				// MAX, not SUM: the total* columns are whole-market figures that the
 				// report repeats identically on every ASIN row of a (searchQuery,
 				// marketplaceId, dateFirst) group. MAX reads that single value; SUM
 				// would multiply it by the number of our ASINs that happen to rank for
 				// the term.
-				eb.fn.max<number | null>(eb.ref("totalQueryImpressionCount")).as("market_impr"),
-				eb.fn.max<number | null>(eb.ref("totalClickCount")).as("market_clicks"),
-				eb.fn.max<number | null>(eb.ref("totalPurchaseCount")).as("market_purch"),
+				eb.fn.max<number>(eb.ref("totalQueryImpressionCount")).as("marketImpressions"),
+				eb.fn.max<number>(eb.ref("totalClickCount")).as("marketClicks"),
+				eb.fn.max<number>(eb.ref("totalCartAddCount")).as("marketCartAdds"),
+				eb.fn.max<number>(eb.ref("totalPurchaseCount")).as("marketPurchases"),
 			])
 			.where("timeUnit", "=", timeUnit)
 			// Keep exact pairs: separate IN lists would include unrequested stores
@@ -166,12 +203,14 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 					.select((eb) => [
 						"marketplaceId",
 						eb.cast<string>(eb.ref("dateFirst"), "text").as("period"),
-						eb.fn.sum<string | null>("our_impr").as("our_impr"),
-						eb.fn.sum<string | null>("market_impr").as("market_impr"),
-						eb.fn.sum<string | null>("our_clicks").as("our_clicks"),
-						eb.fn.sum<string | null>("market_clicks").as("market_clicks"),
-						eb.fn.sum<string | null>("our_purch").as("our_purch"),
-						eb.fn.sum<string | null>("market_purch").as("market_purch"),
+						eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
+						eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
+						eb.fn.sum<string>("ourClicks").as("ourClicks"),
+						eb.fn.sum<string>("marketClicks").as("marketClicks"),
+						eb.fn.sum<string>("ourCartAdds").as("ourCartAdds"),
+						eb.fn.sum<string>("marketCartAdds").as("marketCartAdds"),
+						eb.fn.sum<string>("ourPurchases").as("ourPurchases"),
+						eb.fn.sum<string>("marketPurchases").as("marketPurchases"),
 					])
 					.groupBy(["marketplaceId", "dateFirst"])
 					.orderBy("dateFirst")
@@ -179,29 +218,12 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 					.compile(),
 		);
 
-		const periods: SqpPeriodRow[] = periodRows.map((r) => {
-			const marketplaceId = String(r.marketplaceId);
-			const ourImpr = Number(r.our_impr ?? 0);
-			const marketImpr = Number(r.market_impr ?? 0);
-			const ourClicks = Number(r.our_clicks ?? 0);
-			const marketClicks = Number(r.market_clicks ?? 0);
-			const ourPurchases = Number(r.our_purch ?? 0);
-			const marketPurchases = Number(r.market_purch ?? 0);
-			return {
-				country: marketplaceIdToMarketplaceInfo[marketplaceId]?.countryCode ?? marketplaceId,
-				marketplaceId,
-				period: String(r.period),
-				ourImpr,
-				marketImpr,
-				ourClicks,
-				marketClicks,
-				ourPurchases,
-				marketPurchases,
-				imprShare: share(ourImpr, marketImpr),
-				clickShare: share(ourClicks, marketClicks),
-				purchShare: share(ourPurchases, marketPurchases),
-			};
-		});
+		const periods: SqpPeriodRow[] = periodRows.map((r) => ({
+			country: marketplaceIdToMarketplaceInfo[r.marketplaceId]!.countryCode,
+			marketplaceId: r.marketplaceId,
+			period: r.period,
+			...sqpCounts(r),
+		}));
 
 		const keywordRows = yield* runCompiled(
 			sql,
@@ -211,39 +233,22 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 					.selectFrom("per_query")
 					.select((eb) => [
 						eb.ref("searchQuery").as("q"),
-						eb.fn.sum<string | null>("market_impr").as("mkt_impr"),
-						eb.fn.sum<string | null>("our_impr").as("our_impr"),
-						eb.fn.sum<string | null>("our_clicks").as("our_clicks"),
-						eb.fn.sum<string | null>("market_clicks").as("mkt_clicks"),
-						eb.fn.sum<string | null>("our_purch").as("our_purch"),
-						eb.fn.sum<string | null>("market_purch").as("mkt_purch"),
+						eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
+						eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
+						eb.fn.sum<string>("ourClicks").as("ourClicks"),
+						eb.fn.sum<string>("marketClicks").as("marketClicks"),
+						eb.fn.sum<string>("ourCartAdds").as("ourCartAdds"),
+						eb.fn.sum<string>("marketCartAdds").as("marketCartAdds"),
+						eb.fn.sum<string>("ourPurchases").as("ourPurchases"),
+						eb.fn.sum<string>("marketPurchases").as("marketPurchases"),
 					])
 					.groupBy("searchQuery")
-					.orderBy("mkt_impr", (ob) => ob.desc().nullsLast())
+					.orderBy("marketImpressions", (ob) => ob.desc())
 					.limit(keywordLimit)
 					.compile(),
 		);
 
-		const keywords: SqpKeywordRow[] = keywordRows.map((r) => {
-			const mktImpr = Number(r.mkt_impr ?? 0);
-			const ourImpr = Number(r.our_impr ?? 0);
-			const mktClicks = Number(r.mkt_clicks ?? 0);
-			const ourClicks = Number(r.our_clicks ?? 0);
-			const mktPurch = Number(r.mkt_purch ?? 0);
-			const ourPurch = Number(r.our_purch ?? 0);
-			return {
-				q: String(r.q ?? ""),
-				mktImpr,
-				ourImpr,
-				imprShare: share(ourImpr, mktImpr),
-				mktClicks,
-				ourClicks,
-				clickShare: share(ourClicks, mktClicks),
-				mktPurch,
-				ourPurch,
-				purchShare: share(ourPurch, mktPurch),
-			};
-		});
+		const keywords: SqpKeywordRow[] = keywordRows.map((r) => ({ q: r.q, ...sqpCounts(r) }));
 
 		return {
 			meta: {

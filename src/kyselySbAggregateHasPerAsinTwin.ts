@@ -47,9 +47,9 @@ type CanonicalDb = ReturnType<typeof createCanonicalQueryBuilder>;
 export const SPONSORED_BRANDS = "Sponsored Brands";
 
 /**
- * The SAP report's primary key without `advertisedProductId`: `date` and these
- * text columns. The date is matched on its own because its reference has its own
- * type.
+ * The SAP report's primary key without `advertisedProductId` and
+ * `advertisedProductSku`: `date` and these text columns. The date is matched
+ * on its own because its reference has its own type.
  */
 const SAP_KEY_TEXT_COLUMNS = [
 	"merchantId",
