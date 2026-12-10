@@ -1,30 +1,30 @@
 {
   "version": "5",
   "specifiers": {
-    "npm:@effect/platform-node-shared@4.1.5": "4.1.5_effect@4.1.5",
-    "npm:@effect/platform-node@4.1.5": "4.1.5_effect@4.1.5_redis@6.4.0",
-    "npm:@jsr/databrill__core-pg-kysely@~0.1.26": "0.1.26",
+    "npm:@effect/platform-node-shared@4.1.7": "4.1.7_effect@4.1.7",
+    "npm:@effect/platform-node@4.1.7": "4.1.7_effect@4.1.7_redis@6.4.0",
+    "npm:@jsr/databrill__core-pg-kysely@~0.1.27": "0.1.27",
     "npm:@modelcontextprotocol/sdk@^1.32.2": "1.32.2_zod@4.6.7",
     "npm:@types/luxon@^3.7.6": "3.7.6",
     "npm:dotenv@^18.0.10": "18.0.10",
-    "npm:effect@4.1.5": "4.1.5",
+    "npm:effect@4.1.7": "4.1.7",
     "npm:kysely@~0.29.9": "0.29.9",
     "npm:luxon@^3.5.0": "3.7.2",
-    "npm:postgres@^3.4.8": "3.4.9",
-    "npm:temporal-polyfill@1.0.8": "1.0.8",
+    "npm:postgres@^3.4.10": "3.4.10",
+    "npm:temporal-polyfill@1.0.9": "1.0.9",
     "npm:tinyduration@^3.3.1": "3.4.1"
   },
   "npm": {
-    "@effect/platform-node-shared@4.1.5_effect@4.1.5": {
-      "integrity": "sha512-JzlrYe4uKaBFTWihBRXo2pDjkUVB39kQpKdGfXdbp7Co5sKT8hbcjOmdB5pg/WOYESdGTddd3fxD4lwlZELbZQ==",
+    "@effect/platform-node-shared@4.1.7_effect@4.1.7": {
+      "integrity": "sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw==",
       "dependencies": [
         "@types/ws",
         "effect",
         "ws"
       ]
     },
-    "@effect/platform-node@4.1.5_effect@4.1.5_redis@6.4.0": {
-      "integrity": "sha512-tFnRvxF9EKc3oU17sDHj1JeLP+TL/IkaOEl3IUk2EjgMS0x7AWs0ioUXjdNKLb3Z1LdjVfMf/DxsNh9PW5FFAg==",
+    "@effect/platform-node@4.1.7_effect@4.1.7_redis@6.4.0": {
+      "integrity": "sha512-+hWmfkd5QtfeDKdCnyf+Vs/XK6lnNCfwXWMXWb6YOAyhAQC6qBvHNR5Tx6Lkk8l33eL8xAalHexXF64jL8ABiQ==",
       "dependencies": [
         "@effect/platform-node-shared",
         "effect",
@@ -38,14 +38,14 @@
         "hono"
       ]
     },
-    "@jsr/databrill__core-pg-kysely@0.1.26": {
-      "integrity": "sha512-KfHhdwBno7p9mmF+sMPSH/D060eVawpQWbhKyFIJisd/M7Dj2Q2zsZ2OUir2MRGDqknw2wid2f/9Tbg2d/sEFw==",
+    "@jsr/databrill__core-pg-kysely@0.1.27": {
+      "integrity": "sha512-sE+ZvRa4ujVFfnOnh64Cy4gy0afyIvawHJT8Sf5/WFAJ0UlTPn49lnBn4K8qlGIt3t8DO1swA9/Wa3GthNuw2A==",
       "dependencies": [
         "effect",
         "kysely",
         "pg"
       ],
-      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.26.tgz"
+      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.27.tgz"
     },
     "@modelcontextprotocol/sdk@1.32.2_zod@4.6.7": {
       "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
@@ -221,8 +221,8 @@
     "ee-first@1.1.1": {
       "integrity": "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow=="
     },
-    "effect@4.1.5": {
-      "integrity": "sha512-xyR20KhQI0vg2gD8ILUSQRTTESEYJ0JKdP+QD8J37xbwPTqXRxFM/l0+vUVD9fuSvoYruoTqyt33C4FZv1s4TQ=="
+    "effect@4.1.7": {
+      "integrity": "sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing=="
     },
     "encodeurl@2.0.1": {
       "integrity": "sha512-Ev/hIyePLZtpL98x562lvPtenrUfGr0lfaf44HFZ+hDEwso7ccV9QAZrEVLg0hxNAzygaAFxy2dYaAKKM0G06A=="
@@ -523,8 +523,8 @@
         "xtend"
       ]
     },
-    "postgres@3.4.9": {
-      "integrity": "sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw=="
+    "postgres@3.4.10": {
+      "integrity": "sha512-BqCyGqTstLoPKOVRaSRpMfxqyLo7vT0Emnj2w+qUBXoMotWHHj9Vau7+7zYkqaY6OgNAJHGxo59OrcUnOqqJnQ=="
     },
     "proxy-addr@2.0.8": {
       "integrity": "sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==",
@@ -657,8 +657,8 @@
     "statuses@2.0.2": {
       "integrity": "sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw=="
     },
-    "temporal-polyfill@1.0.8": {
-      "integrity": "sha512-RCCGa0GddT099XG49ijdD0tDf86L8vfuZun1+JyJiO4Y2NP9PACQsG0OnvNPXwVLisdvhr/zqL2nhKQmXXx08A==",
+    "temporal-polyfill@1.0.9": {
+      "integrity": "sha512-DPZZyb4Q8fwVUtWCN0Ugj4ZEHC0BfNHJxqRkNKpCSC9A0m7KowVRBz6mq8SjVvafMG+f7y8uioOICCNmj+j84Q==",
       "dependencies": [
         "temporal-spec",
         "temporal-utils"
@@ -667,8 +667,8 @@
     "temporal-spec@1.0.1": {
       "integrity": "sha512-wxVoanmDeavXie1vu2JaQ3WIc3JZnWAOYFBsJyATaVsXsycKYUflGsyBmrRSnoCpZJpwPyr38VpgSUlQ8CbFxg=="
     },
-    "temporal-utils@1.0.4": {
-      "integrity": "sha512-4mAcgbWlaxe+gn23gk8g0iHxCVGVOhKzSCfF5HM3lfvH8BdT+/pBmH/R/E4CrIse+koUgs8ThkPzCLnui6Fi8w=="
+    "temporal-utils@1.0.5": {
+      "integrity": "sha512-8gRTzLbYDO3e4riWZ+wbKQ70Q8A5j8EI7fpSPgni151f/dDg26mPwfin1d/xk0TssDGuPE3hNfUwWsZf9DZi3A=="
     },
     "tinyduration@3.4.1": {
       "integrity": "sha512-NemFoamVYn7TmtwZKZ3OiliM9fZkr6EWiTM+wKknco6POSy2gS689xx/pXip0JYp40HXpUw6k65CUYHWYUXdaA=="
@@ -687,8 +687,8 @@
     "undici-types@8.9.0": {
       "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
     },
-    "undici@8.14.0": {
-      "integrity": "sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ=="
+    "undici@8.14.1": {
+      "integrity": "sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ=="
     },
     "unpipe@1.0.0": {
       "integrity": "sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ=="
@@ -706,8 +706,8 @@
     "wrappy@1.0.2": {
       "integrity": "sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ=="
     },
-    "ws@8.23.1": {
-      "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="
+    "ws@8.23.2": {
+      "integrity": "sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g=="
     },
     "xtend@4.0.2": {
       "integrity": "sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ=="
@@ -725,17 +725,17 @@
   "workspace": {
     "packageJson": {
       "dependencies": [
-        "npm:@effect/platform-node-shared@4.1.5",
-        "npm:@effect/platform-node@4.1.5",
-        "npm:@jsr/databrill__core-pg-kysely@~0.1.26",
+        "npm:@effect/platform-node-shared@4.1.7",
+        "npm:@effect/platform-node@4.1.7",
+        "npm:@jsr/databrill__core-pg-kysely@~0.1.27",
         "npm:@modelcontextprotocol/sdk@^1.32.2",
         "npm:@types/luxon@^3.7.6",
         "npm:dotenv@^18.0.10",
-        "npm:effect@4.1.5",
+        "npm:effect@4.1.7",
         "npm:kysely@~0.29.9",
         "npm:luxon@^3.5.0",
-        "npm:postgres@^3.4.8",
-        "npm:temporal-polyfill@1.0.8",
+        "npm:postgres@^3.4.10",
+        "npm:temporal-polyfill@1.0.9",
         "npm:tinyduration@^3.3.1"
       ]
     }
