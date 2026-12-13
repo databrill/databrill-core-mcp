@@ -50,10 +50,12 @@ export const loadRankTool = {
 	name: "loadRank",
 	description:
 		"Fetch Best Sellers Rank (BSR) per ASIN, category and day over a window: one row per ASIN, category and " +
-		"marketplace-local calendar day, holding the latest rank snapshot of that day, with observedAt giving that " +
-		"snapshot's time in UTC. An ASIN is ranked in several categories at once: categoryKind is subcategory for a " +
-		"numeric browse-node category, whose categoryName is resolved from amazon_browse_node where that table " +
-		"exists, and department for a top-level category, whose categoryName is its key. Compare ranks only within " +
+		"marketplace-local calendar day, holding the rank of the run of unchanged ranks that covers that day. " +
+		"firstSeenAt and lastSeenAt are that run's first and last fetch times in UTC; either can fall outside the " +
+		"day. A day after a run was last seen has no row until the next fetch. An ASIN is ranked in several " +
+		"categories at once: categoryKind is subcategory for a browse-node category, whose categoryName is " +
+		"resolved from amazon_browse_node where that table exists, and department for a top-level category, whose " +
+		"categoryName is its key. Compare ranks only within " +
 		"one category. Picks the per-marketplace rank table for each requested country; countries without a rank " +
 		"table are reported in meta.missingRankTables. Reads the client DB (amazon_sales_rank__{cc}, " +
 		"amazon_browse_node).",

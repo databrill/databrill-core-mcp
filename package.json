@@ -1,6 +1,6 @@
 {
 	"name": "@databrill/core-mcp",
-	"version": "0.4.1",
+	"version": "0.4.2",
 	"type": "module",
 	"license": "Apache-2.0",
 	"description": "Databrill client-DB metric loaders + question tools, exposed as MCP tools and a CLI. Runs under bun and deno.",
@@ -25,10 +25,10 @@
 		"effect": "4.1.7",
 		"kysely": "^0.29.9",
 		"luxon": "^3.5.0",
-		"postgres": "^3.4.10",
+		"postgres": "^3.4.11",
 		"temporal-polyfill": "1.0.9",
 		"tinyduration": "^3.3.1",
-		"@jsr/databrill__core-pg-kysely": "^0.1.27"
+		"@jsr/databrill__core-pg-kysely": "^0.1.28"
 	},
 	"devDependencies": {
 		"@types/luxon": "^3.7.6"

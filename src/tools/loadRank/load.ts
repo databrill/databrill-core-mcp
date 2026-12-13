@@ -5,15 +5,19 @@
  * countries and resolve numeric subcategory codes to names via
  * `amazon_browse_node` keyed on that country's marketplace_code.
  *
- * One row per (asin, category, day). The rank table can hold several snapshots
- * of one ASIN and category on one day; the latest of each day is kept, with its
- * time as `observedAt`, so every day weighs the same and every rank returned is
- * one Amazon reported. The day is the marketplace's local calendar day, from its
- * time zone in `amazonConstants.ts`, and the `when` window selects those days.
+ * The rank table holds one row per run of an unchanged rank of an ASIN and
+ * category: `time` is the first fetch that returned the rank, `lastSeenAt` the
+ * last. One row per (asin, category, day) is returned: the rank of the run with
+ * the greatest `time` before the day's end whose `lastSeenAt` is on or after the
+ * day's start, so every day weighs the same and every rank returned is one Amazon
+ * reported. A day after a run's `lastSeenAt` gets no row from that run. The row
+ * carries the run's two ends as `firstSeenAt` and `lastSeenAt`; either can fall
+ * outside the day. The day is the marketplace's local calendar day, from its time
+ * zone in `amazonConstants.ts`, and the `when` window selects those days.
  *
- * A numeric category key is a browse-node subcategory, named from
- * `amazon_browse_node` where that table exists; any other key is a top-level
- * department, which that table does not name, so its key is its `categoryName`.
+ * `categoryType` says what a category is: 1 a browse-node subcategory, named from
+ * `amazon_browse_node` where that table exists, 0 a top-level department, which
+ * that table does not name, so its key is its `categoryName`.
  */
 import { type ProductSelection, resolveProductsForStores } from "../../productSelection.ts";
 import { Effect, Result } from "effect";
@@ -29,9 +33,17 @@ function fail(msg: string): Result.Result<never, Error> {
 	return Result.fail(new Error(msg));
 }
 
-/** A numeric browse-node key is a subcategory; any other key is a top-level department. */
-function categoryKindOf(category: string): RankCategoryKind {
-	return /^\d+$/.test(category) ? "subcategory" : "department";
+/** `categoryType` 0 is a top-level department, 1 a browse-node subcategory. */
+function categoryKindOf(categoryType: 0 | 1): RankCategoryKind {
+	return categoryType === 0 ? "department" : "subcategory";
+}
+
+/**
+ * A subcategory whose key is all digits is a browse-node id, which `amazon_browse_node` (`id` is `int8`) can name.
+ * A subcategory with any other key, as in the demo data, is shown by its key.
+ */
+function isBrowseNodeId(categoryKind: RankCategoryKind, category: string): boolean {
+	return categoryKind === "subcategory" && /^\d+$/.test(category);
 }
 
 export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effect<LoadRankResult, Error> {
@@ -95,34 +107,55 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 			}
 			present.push(country);
 
-			// The day is computed once in the subquery, so DISTINCT ON and ORDER BY name a
-			// column rather than repeating an expression with its own time-zone parameter,
-			// which would not match. The range predicate stays on the raw "time" column so
-			// its index and partition pruning apply: local midnight of the first day up to
-			// local midnight after the last, as UTC instants.
+			// Runs that overlap the window: started before local midnight after the last day,
+			// last seen on or after local midnight of the first day, as UTC instants. The
+			// predicates stay on the raw "time" and "lastSeenAt" columns so the index and
+			// partition pruning on "time" apply. Each run then yields one row per local day
+			// it covers inside the window, from the local date of its "time" to the local
+			// date of its "lastSeenAt"; where runs of one category cover the same day, the
+			// one with the greatest "time" wins. The days are computed in the subquery, so
+			// DISTINCT ON and ORDER BY name a column rather than repeating an expression with
+			// its own time-zone parameter, which would not match.
 			const selectedAsins = asins?.get(marketplaceId);
 			const asinFilter = asins === null ? sql`` : sql`AND asin = ANY(${[...(selectedAsins ?? [])]}::text[])`;
 			const rows = yield* tryPromiseOrOperationError(() =>
-				sql<Array<{ asin: string; category: string; rank: number; date: string; observedAt: string }>>`
-			SELECT DISTINCT ON (asin, category, day)
-				asin, category, rank, day::text AS date, observed_at AS "observedAt"
+				sql<
+					Array<{
+						asin: string;
+						categoryId: string;
+						categoryType: 0 | 1;
+						rank: number;
+						date: string;
+						firstSeenAt: string;
+						lastSeenAt: string;
+					}>
+				>`
+			SELECT DISTINCT ON (asin, "categoryId", day)
+				asin, "categoryId", "categoryType", rank, day::text AS date,
+				to_char("time" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "firstSeenAt",
+				to_char("lastSeenAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "lastSeenAt"
 			FROM (
-				SELECT asin, category, rank, "time",
-					("time" AT TIME ZONE ${tz})::date AS day,
-					to_char("time" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS observed_at
-				FROM ${sql(table)}
-				WHERE "time" >= (${range.dateFirst}::date)::timestamp AT TIME ZONE ${tz}
-					AND "time" < (${range.dateLast}::date + 1)::timestamp AT TIME ZONE ${tz}
+				SELECT r.asin, r."categoryId", r."categoryType", r.rank, r."time", r."lastSeenAt", d.day::date AS day
+				FROM ${sql(table)} r
+				CROSS JOIN LATERAL generate_series(
+					greatest((r."time" AT TIME ZONE ${tz})::date, ${range.dateFirst}::date)::timestamp,
+					least((r."lastSeenAt" AT TIME ZONE ${tz})::date, ${range.dateLast}::date)::timestamp,
+					interval '1 day'
+				) AS d(day)
+				WHERE r."time" < (${range.dateLast}::date + 1)::timestamp AT TIME ZONE ${tz}
+					AND r."lastSeenAt" >= (${range.dateFirst}::date)::timestamp AT TIME ZONE ${tz}
 					${asinFilter}
 			) s
-			ORDER BY asin, category, day, "time" DESC
+			ORDER BY asin, "categoryId", day, "time" DESC
 		`
 			).pipe(Effect.uninterruptible);
 
-			// Resolve numeric subcategory codes → display names for this marketplace.
+			// Resolve browse-node subcategory codes → display names for this marketplace.
 			const numeric = [
 				...new Set(
-					rows.map((r) => String(r.category)).filter((c) => categoryKindOf(c) === "subcategory"),
+					rows.filter((r) => isBrowseNodeId(categoryKindOf(r.categoryType), r.categoryId)).map((r) =>
+						r.categoryId
+					),
 				),
 			];
 			const nameMap = new Map<string, string>();
@@ -146,17 +179,18 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 			}
 
 			for (const r of rows) {
-				const category = String(r.category);
-				const categoryKind = categoryKindOf(category);
+				const category = r.categoryId;
+				const categoryKind = categoryKindOf(r.categoryType);
 				data.push({
 					country,
 					asin: r.asin,
 					date: r.date,
-					observedAt: r.observedAt,
+					firstSeenAt: r.firstSeenAt,
+					lastSeenAt: r.lastSeenAt,
 					rank: Number(r.rank),
 					category,
 					categoryKind,
-					categoryName: categoryKind === "subcategory"
+					categoryName: isBrowseNodeId(categoryKind, category)
 						? nameMap.get(category) ?? `subcategory ${category}`
 						: category,
 				});

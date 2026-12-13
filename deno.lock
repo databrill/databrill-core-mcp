@@ -3,14 +3,14 @@
   "specifiers": {
     "npm:@effect/platform-node-shared@4.1.7": "4.1.7_effect@4.1.7",
     "npm:@effect/platform-node@4.1.7": "4.1.7_effect@4.1.7_redis@6.4.0",
-    "npm:@jsr/databrill__core-pg-kysely@~0.1.27": "0.1.27",
+    "npm:@jsr/databrill__core-pg-kysely@~0.1.28": "0.1.28",
     "npm:@modelcontextprotocol/sdk@^1.32.2": "1.32.2_zod@4.6.7",
     "npm:@types/luxon@^3.7.6": "3.7.6",
     "npm:dotenv@^18.0.10": "18.0.10",
     "npm:effect@4.1.7": "4.1.7",
     "npm:kysely@~0.29.9": "0.29.9",
     "npm:luxon@^3.5.0": "3.7.2",
-    "npm:postgres@^3.4.10": "3.4.10",
+    "npm:postgres@^3.4.11": "3.4.11",
     "npm:temporal-polyfill@1.0.9": "1.0.9",
     "npm:tinyduration@^3.3.1": "3.4.1"
   },
@@ -38,14 +38,14 @@
         "hono"
       ]
     },
-    "@jsr/databrill__core-pg-kysely@0.1.27": {
-      "integrity": "sha512-sE+ZvRa4ujVFfnOnh64Cy4gy0afyIvawHJT8Sf5/WFAJ0UlTPn49lnBn4K8qlGIt3t8DO1swA9/Wa3GthNuw2A==",
+    "@jsr/databrill__core-pg-kysely@0.1.28": {
+      "integrity": "sha512-WDmB71D7A8Ho5boPqaPu6Vk6NVEaO9/zrw161BoGxKa10HFcgg6OPJtcxIubd7YDkLRVx9SJaobMbOOiMM6flQ==",
       "dependencies": [
         "effect",
         "kysely",
         "pg"
       ],
-      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.27.tgz"
+      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.28.tgz"
     },
     "@modelcontextprotocol/sdk@1.32.2_zod@4.6.7": {
       "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
@@ -523,8 +523,8 @@
         "xtend"
       ]
     },
-    "postgres@3.4.10": {
-      "integrity": "sha512-BqCyGqTstLoPKOVRaSRpMfxqyLo7vT0Emnj2w+qUBXoMotWHHj9Vau7+7zYkqaY6OgNAJHGxo59OrcUnOqqJnQ=="
+    "postgres@3.4.11": {
+      "integrity": "sha512-Nq+91BoO4YpEuINyPO+Vq61gyZSqLnhYxxlmTM4yFnJNljC8awbwLlIfUyWlLFLb05Vkx3pPfv6FSvCu/CA2CA=="
     },
     "proxy-addr@2.0.8": {
       "integrity": "sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==",
@@ -727,14 +727,14 @@
       "dependencies": [
         "npm:@effect/platform-node-shared@4.1.7",
         "npm:@effect/platform-node@4.1.7",
-        "npm:@jsr/databrill__core-pg-kysely@~0.1.27",
+        "npm:@jsr/databrill__core-pg-kysely@~0.1.28",
         "npm:@modelcontextprotocol/sdk@^1.32.2",
         "npm:@types/luxon@^3.7.6",
         "npm:dotenv@^18.0.10",
         "npm:effect@4.1.7",
         "npm:kysely@~0.29.9",
         "npm:luxon@^3.5.0",
-        "npm:postgres@^3.4.10",
+        "npm:postgres@^3.4.11",
         "npm:temporal-polyfill@1.0.9",
         "npm:tinyduration@^3.3.1"
       ]
