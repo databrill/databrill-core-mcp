@@ -20,14 +20,9 @@ import { DateTime } from "luxon";
 import type { Sql } from "postgres";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { makeCompositeKey } from "../../makeCompositeKey.ts";
+import { resolveWhenDateInterval } from "../../resolveWhenDateInterval.ts";
 import { runCompiled } from "../../runCompiled.ts";
-import {
-	type DateRange,
-	parseWhenRange,
-	type ResolvedStore,
-	resolveStores,
-	resolveTrailingRange,
-} from "../loadAds/loadAds.ts";
+import { type ResolvedStore, resolveStores } from "../loadAds/loadAds.ts";
 import { loadStockoutsFromFbaInventoryHistory } from "./loadStockoutsFromFbaInventoryHistory.ts";
 import {
 	addDaysToIsoDate,
@@ -105,10 +100,6 @@ function calcDaysBetween(dateFirst: string, dateLast: string): number {
 	);
 }
 
-function isIsoDate(value: string): boolean {
-	return /^\d{4}-\d{2}-\d{2}$/.test(value) && DateTime.fromISO(value, { zone: "utc" }).isValid;
-}
-
 export function parseLimit(value: number | undefined): Result.Result<number, Error> {
 	const limit = value ?? DEFAULT_LIMIT;
 	if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
@@ -122,30 +113,6 @@ export function parseStores(value: string): Result.Result<string, Error> {
 		return Result.fail(new Error("stores is required"));
 	}
 	return Result.succeed(value);
-}
-
-/** The range from `when`, a duration ending on `dateLatest`; refused when it ends after it or is reversed. */
-export function calcRange(when: string, dateLatest: string): Result.Result<DateRange, Error> {
-	return Result.gen(function* () {
-		const parsed = yield* parseWhenRange(when);
-		const range = parsed.kind === "explicit"
-			? parsed.range
-			: yield* resolveTrailingRange(parsed.duration, dateLatest);
-		if (!isIsoDate(range.dateFirst) || !isIsoDate(range.dateLast)) {
-			return yield* Result.fail(new Error(`when must name calendar dates; got ${when}`));
-		}
-		if (range.dateFirst > range.dateLast) {
-			return yield* Result.fail(new Error(`when is reversed: ${range.dateFirst} is after ${range.dateLast}`));
-		}
-		if (range.dateLast > dateLatest) {
-			return yield* Result.fail(
-				new Error(
-					`when ends on ${range.dateLast}, after ${dateLatest}, the latest local today of the selected stores`,
-				),
-			);
-		}
-		return range;
-	});
 }
 
 function parseProductTokens(value: string | undefined): readonly string[] {
@@ -335,11 +302,13 @@ export function loadAmazonFbaStockouts(
 
 		const resolvedStores = yield* resolveStores(storesSpec, sql);
 		const storeTodays = yield* Effect.fromResult(calcStoreTodays(resolvedStores));
-		const dateLatest = storeTodays.map((entry) => entry.today).sort().at(-1);
-		if (dateLatest === undefined) {
+		const dateLastAllowed = storeTodays.map((entry) => entry.today).sort().at(-1);
+		if (dateLastAllowed === undefined) {
 			return yield* Effect.fail(new Error("No stores resolved"));
 		}
-		const { dateFirst, dateLast } = yield* Effect.fromResult(calcRange(params.when ?? DEFAULT_WHEN, dateLatest));
+		const { dateFirst, dateLast } = yield* Effect.fromResult(
+			resolveWhenDateInterval({ when: params.when ?? DEFAULT_WHEN, dateLast: dateLastAllowed }),
+		);
 
 		const db = createCanonicalQueryBuilder();
 		const present = yield* probeRelations(db, sql, [...REQUIRED_TABLES]);

@@ -19,8 +19,9 @@ import {
 	marketplaceIdToMarketplaceInfo,
 	regionCountryCodes,
 } from "../../amazonConstants.ts";
-import { parseWhenAst, type WhenAst_Duration } from "../../parseWhenAst.ts";
-import { boundTrue, isoDateParam, runCompiled } from "../../runCompiled.ts";
+import type { DateInterval } from "../../DateInterval.ts";
+import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
+import { isoDateParam, runCompiled } from "../../runCompiled.ts";
 import {
 	kyselySbAggregateHasPerAsinTwin_Product01,
 	kyselySbAggregateHasPerAsinTwin_SAP,
@@ -51,15 +52,6 @@ export interface ResolvedStore {
 	currency: string;
 	storeName: string; // marketplace storefront label, e.g. "Amazon.de"
 }
-
-export interface DateRange {
-	readonly dateFirst: string; // YYYY-MM-DD inclusive
-	readonly dateLast: string; // YYYY-MM-DD inclusive
-}
-
-export type ParsedWhenRange =
-	| { readonly kind: "explicit"; readonly range: DateRange }
-	| { readonly kind: "trailing"; readonly duration: WhenAst_Duration };
 
 export interface FilterExpr {
 	field: string;
@@ -319,98 +311,42 @@ function distinctMerchants(stores: ResolvedStore[]): ResolvedStore[] {
 // When Resolution
 // ---------------------------------------------------------------------------
 
-function addDurationDays(dateStr: string, dur: WhenAst_Duration, sign: 1 | -1): Result.Result<string, Error> {
-	return tryOrOperationError(() => {
-		const d = new Date(dateStr + "T00:00:00Z");
-		if (dur.years) d.setUTCFullYear(d.getUTCFullYear() + sign * dur.years);
-		if (dur.months) d.setUTCMonth(d.getUTCMonth() + sign * dur.months);
-		if (dur.weeks) d.setUTCDate(d.getUTCDate() + sign * dur.weeks * 7);
-		if (dur.days) d.setUTCDate(d.getUTCDate() + sign * dur.days);
-		// Offset by 1 day to make both ends inclusive
-		d.setUTCDate(d.getUTCDate() - sign * 1);
-		return d.toISOString().slice(0, 10);
-	});
-}
-
-function extractDate(node: { readonly date: string } | { readonly datetime: string }): string {
-	return "date" in node ? node.date : node.datetime.slice(0, 10);
-}
-
-export function parseWhenRange(whenStr: string): Result.Result<ParsedWhenRange, Error> {
-	return Result.gen(function* () {
-		const ast = yield* parseWhenAst(whenStr).pipe(
-			Result.mapError((cause) => Object.assign(new LoadAdsError(`Invalid when: ${cause.message}`), { cause })),
-		);
-
-		switch (ast._tag) {
-			case "Interval_DateDate":
-				return { kind: "explicit", range: { dateFirst: ast.left.date, dateLast: ast.right.date } };
-
-			case "Interval_DateTimeDatetime":
-				return {
-					kind: "explicit",
-					range: {
-						dateFirst: ast.left.datetime.slice(0, 10),
-						dateLast: ast.right.datetime.slice(0, 10),
-					},
-				};
-
-			case "Interval_DateDuration": {
-				const from = extractDate(ast.left);
-				const to = yield* addDurationDays(from, ast.right, 1);
-				return { kind: "explicit", range: { dateFirst: from, dateLast: to } };
-			}
-
-			case "Interval_DurationDate": {
-				const to = extractDate(ast.right);
-				const from = yield* addDurationDays(to, ast.left, -1);
-				return { kind: "explicit", range: { dateFirst: from, dateLast: to } };
-			}
-
-			case "Duration":
-				return { kind: "trailing", duration: ast };
-
-			default:
-				return yield* fail(`Unsupported when format: ${ast._tag}`);
-		}
-	});
-}
-
-/** Resolve a bare duration against a source-specific inclusive end date. */
-export function resolveTrailingRange(duration: WhenAst_Duration, dateLast: string): Result.Result<DateRange, Error> {
-	return Result.gen(function* () {
-		return { dateFirst: yield* addDurationDays(dateLast, duration, -1), dateLast };
-	});
-}
-
+/**
+ * Resolves a `when` to a day interval for the advertising tools.
+ *
+ * @param whenStr - The tool's `when` text.
+ * @param sql - The tenant connection, queried only for a duration alone.
+ * @returns The interval. A duration alone ends on the latest day with ad data, and fails when there is none.
+ */
 export function resolveWhen(
 	whenStr: string,
 	sql: postgres.Sql,
-): Effect.Effect<DateRange, Error> {
+): Effect.Effect<DateInterval, Error> {
 	return Effect.gen(function* () {
-		const request = yield* Effect.fromResult(parseWhenRange(whenStr));
+		const request = yield* Effect.fromResult(parseWhenIntervalOrDuration(whenStr));
 		if (request.kind === "explicit") {
-			return request.range;
+			return request.interval;
 		}
 
 		// Duration alone: end = latest advertising data date. Source-specific
 		// consumers such as loadTraffic parse the same request and provide their own
 		// definitive end date instead of calling this advertising fallback.
 		const db = createCanonicalQueryBuilder();
-		const latestRow = yield* runCompiled(
+		const rows = yield* runCompiled(
 			sql,
 			() =>
 				db
 					.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay")
-					.select((eb) => eb.cast<string | null>(eb.fn.max("date"), "text").as("latest"))
-					// A database-wide MAX has no natural value to bind, and an empty parameter
-					// list is what selects postgres.js's SIMPLE protocol. `boundTrue()` supplies one.
-					.where(boundTrue())
+					.select((eb) => eb.cast<string>("date", "text").as("dateLast"))
+					.orderBy("date", "desc")
+					.limit(1)
 					.compile(),
 		);
-		const latest = latestRow[0]?.latest;
-		if (!latest) return yield* Effect.fromResult(fail("No ad data found in database"));
-		return (yield* Effect.fromResult(resolveTrailingRange(request.duration, latest)));
+		const latestDay = rows[0];
+		if (latestDay === undefined) {
+			return yield* Effect.fromResult(fail("No ad data found in database"));
+		}
+		return yield* Effect.fromResult(calcWhenDateInterval(request.duration, { dateLast: latestDay.dateLast }));
 	});
 }
 
@@ -987,7 +923,7 @@ function query1Base(
 function buildQuery1(
 	db: CanonicalDb,
 	stores: ResolvedStore[],
-	range: DateRange,
+	range: DateInterval,
 	dims: GroupByDim[],
 	timeUnit: TimeUnit | null,
 	productAsins: ProductSelection | null,
@@ -1010,8 +946,12 @@ function buildQuery1(
 
 		const groupByCols: GroupByEntry[] = [];
 		// Currency grouping (for multi-store)
-		if (distinctMarketplaces(stores).length > 1) groupByCols.push(marketplaceIdGroupBy());
-		if (timeUnit) groupByCols.push(timeUnitGroupBy(timeUnit));
+		if (distinctMarketplaces(stores).length > 1) {
+			groupByCols.push(marketplaceIdGroupBy());
+		}
+		if (timeUnit) {
+			groupByCols.push(timeUnitGroupBy(timeUnit));
+		}
 		groupByCols.push(...dims1.groupBy);
 
 		let query = query1Base(db, stores, queryJoins(plan, filter, familyTable), country)
@@ -1125,7 +1065,7 @@ function query2Base(
 function buildQuery2(
 	db: CanonicalDb,
 	stores: ResolvedStore[],
-	range: DateRange,
+	range: DateInterval,
 	dims: GroupByDim[],
 	timeUnit: TimeUnit | null,
 	productAsins: ProductSelection | null,
@@ -1158,7 +1098,9 @@ function buildQuery2(
 		// every requested halo dimension. An empty GROUP BY is invalid, and an
 		// ungrouped aggregate would invent a zero halo row when no input rows match.
 		const groupByCols: GroupByEntry[] = [marketplaceIdGroupBy()];
-		if (timeUnit) groupByCols.push(timeUnitGroupBy(timeUnit));
+		if (timeUnit) {
+			groupByCols.push(timeUnitGroupBy(timeUnit));
+		}
 		groupByCols.push(...dims2.groupBy);
 
 		let query = query2Base(db, stores, queryJoins(plan, filter, familyTable), country)

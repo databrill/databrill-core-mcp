@@ -18,13 +18,9 @@ import {
 } from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect, Result } from "effect";
 import type postgres from "postgres";
-import {
-	type DateRange,
-	parseWhenRange,
-	type ResolvedStore,
-	resolveStores,
-	resolveTrailingRange,
-} from "../loadAds/loadAds.ts";
+import type { DateInterval } from "../../DateInterval.ts";
+import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
+import { type ResolvedStore, resolveStores } from "../loadAds/loadAds.ts";
 import {
 	type LoadTrafficParams,
 	type LoadTrafficResult,
@@ -36,7 +32,7 @@ import {
 } from "./types.ts";
 
 /** The only canonical measures exposed through loadTraffic's established result. */
-export const LOAD_TRAFFIC_CANONICAL_MEASURES = [
+const LOAD_TRAFFIC_CANONICAL_MEASURES = [
 	"sessions",
 	"unitsOrdered",
 	"orderedProductSales",
@@ -149,10 +145,23 @@ function compareTrafficRows(left: TrafficRow, right: TrafficRow, groupBy: Traffi
 	return grouped !== 0 ? grouped : left.marketplaceId.localeCompare(right.marketplaceId);
 }
 
+/**
+ * Loads Sales and Traffic sessions, units, sales and conversion rate per product and period.
+ *
+ * @param params - The tool's input. A `when` that is a duration alone ends on the latest day every selected
+ * marketplace has data for.
+ * @param sql - The tenant connection.
+ * @returns The rows with their store and product context, or an error for input the tool does not accept, stores or
+ * products that resolve to nothing, and a failed read.
+ */
 export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effect.Effect<LoadTrafficResult, Error> {
 	return Effect.gen(function* () {
-		if (!params.stores) return yield* Effect.fromResult(fail("stores is required"));
-		if (!params.when) return yield* Effect.fromResult(fail("when is required"));
+		if (!params.stores) {
+			return yield* Effect.fromResult(fail("stores is required"));
+		}
+		if (!params.when) {
+			return yield* Effect.fromResult(fail("when is required"));
+		}
 
 		const groupBy = yield* Effect.fromResult(parseTrafficGroupBy(params.groupBy ?? "asin"));
 		const timeUnit = yield* Effect.fromResult(
@@ -161,12 +170,14 @@ export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effec
 
 		const stores = yield* resolveStores(params.stores, sql);
 		const marketplaceGroups = groupStoresByMarketplace(stores);
-		const when = yield* Effect.fromResult(parseWhenRange(params.when));
+		const when = yield* Effect.fromResult(parseWhenIntervalOrDuration(params.when));
 
 		let productAsins: ProductSelection | null = null;
 		if (params.products) {
 			productAsins = yield* resolveProductsForStores(params.products, sql, stores);
-			if (productAsins.size === 0) return yield* Effect.fromResult(fail("products resolved to zero ASINs"));
+			if (productAsins.size === 0) {
+				return yield* Effect.fromResult(fail("products resolved to zero ASINs"));
+			}
 		}
 
 		const db = createCanonicalQueryBuilder();
@@ -186,15 +197,15 @@ export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effec
 			});
 		}
 
-		let range: DateRange;
+		let range: DateInterval;
 		if (when.kind === "explicit") {
-			range = when.range;
+			range = when.interval;
 		} else {
 			const probes = yield* Effect.all(
 				marketplaceGroups.map((group) => loadGroup(group, { kind: "trailingDays", days: 1 }, ["sessions"])),
 				{ concurrency: "unbounded" },
 			);
-			let earliestDate: string | null = null;
+			let dateLast: string | null = null;
 			for (let index = 0; index < probes.length; index++) {
 				const probe = probes[index];
 				const group = marketplaceGroups[index];
@@ -204,14 +215,14 @@ export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effec
 				if (probe.window === null) {
 					return yield* Effect.fromResult(fail(`${group.countryCode}: ${resultError(probe)}`));
 				}
-				if (earliestDate === null || probe.window.dateLast < earliestDate) {
-					earliestDate = probe.window.dateLast;
+				if (dateLast === null || probe.window.dateLast < dateLast) {
+					dateLast = probe.window.dateLast;
 				}
 			}
-			if (earliestDate === null) {
+			if (dateLast === null) {
 				return yield* Effect.fromResult(fail("No Sales and Traffic marketplaces were resolved"));
 			}
-			range = yield* Effect.fromResult(resolveTrailingRange(when.duration, earliestDate));
+			range = yield* Effect.fromResult(calcWhenDateInterval(when.duration, { dateLast }));
 		}
 
 		const canonicalResults = yield* Effect.all(
