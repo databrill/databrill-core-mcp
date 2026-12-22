@@ -4,7 +4,11 @@ import { Effect, Result } from "effect";
 import { tryOrOperationError } from "../../effectErrors.ts";
 import type postgres from "postgres";
 import { Schema } from "effect";
-import { createCanonicalQueryBuilder, probeRelations } from "@jsr/databrill__core-pg-kysely/canonical";
+import {
+	type CanonicalQueryRunner,
+	createCanonicalQueryBuilder,
+	probeRelations,
+} from "@jsr/databrill__core-pg-kysely/canonical";
 import {
 	type AliasedExpression,
 	type Expression,
@@ -13,12 +17,7 @@ import {
 	type RawBuilder,
 	sql as ksql,
 } from "kysely";
-import {
-	type AmazonMarketplaceInfo,
-	countryCodeToMarketplaceInfo,
-	marketplaceIdToMarketplaceInfo,
-	regionCountryCodes,
-} from "../../amazonConstants.ts";
+import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import type { DateInterval } from "../../DateInterval.ts";
 import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
@@ -43,15 +42,6 @@ type CanonicalDb = ReturnType<typeof createCanonicalQueryBuilder>;
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-
-export interface ResolvedStore {
-	merchantId: string;
-	merchantName: string; // seller account name from amazon_store
-	marketplaceId: string;
-	countryCode: string;
-	currency: string;
-	storeName: string; // marketplace storefront label, e.g. "Amazon.de"
-}
 
 export interface FilterExpr {
 	field: string;
@@ -78,7 +68,7 @@ export type GroupByDim = typeof VALID_GROUP_BY[number];
 export const VALID_TIME_UNITS = ["DAY", "WEEK", "MONTH", "QUARTER", "YEAR"] as const;
 export type TimeUnit = typeof VALID_TIME_UNITS[number];
 
-const UNRESOLVED_ASIN = "B0000000000";
+export const UNRESOLVED_ASIN = "B0000000000";
 
 // ---------------------------------------------------------------------------
 // Input schema for --input JSON
@@ -143,146 +133,9 @@ function fail(msg: string): Result.Result<never, Error> {
 	return Result.fail(new LoadAdsError(msg));
 }
 
-// ---------------------------------------------------------------------------
-// Store Resolution
-// ---------------------------------------------------------------------------
-
-// Resolve a bare scope token (no merchant qualifier) to marketplace infos.
-// Supports '*', region keys (na/eu/fe), country codes, and marketplace IDs.
-// Returns [] if the token isn't recognized as a scope.
-function resolveScope(raw: string): AmazonMarketplaceInfo[] {
-	const t = raw.trim();
-	if (!t) return [];
-	if (t === "*") return Object.values(marketplaceIdToMarketplaceInfo);
-	const up = t.toUpperCase();
-	if (up in regionCountryCodes) {
-		const infos: AmazonMarketplaceInfo[] = [];
-		for (const cc of regionCountryCodes[up as keyof typeof regionCountryCodes]) {
-			const info = countryCodeToMarketplaceInfo[cc];
-			if (info) infos.push(info);
-		}
-		return infos;
-	}
-	const byCc = countryCodeToMarketplaceInfo[up];
-	// Route through the marketplaceId-keyed map so the GB/UK alias pair always
-	// surfaces with the canonical "GB" label, whichever spelling the token used.
-	if (byCc) return [marketplaceIdToMarketplaceInfo[byCc.marketplaceId] ?? byCc];
-	// Marketplace IDs are case-sensitive; don't uppercase.
-	const byId = marketplaceIdToMarketplaceInfo[t];
-	if (byId) return [byId];
-	return [];
-}
-
-// Resolve a --stores spec to concrete (merchant, marketplace) stores.
-//
-// Each comma-separated token is either a bare scope ('de', 'eu', '*', a
-// marketplace ID) — which expands to every merchant selling in that
-// marketplace — or a merchant-qualified '{merchantId}-{scope}' token that
-// restricts to a single merchant. Merchant <-> marketplace membership is read
-// from amazon_store (the static marketplace constants supply currency and the
-// storefront label). Merchant IDs contain no '-', so splitting on the first
-// '-' is unambiguous.
-export function resolveStores(spec: string, sql: postgres.Sql): Effect.Effect<ResolvedStore[], Error> {
-	return Effect.gen(function* () {
-		// One builder per invocation; it is where a future `.withSchema(workspaceSchema)` would attach.
-		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amazon_store")
-					.select(["merchantId", "marketplaceId", "storeName"])
-					// Both columns are non-null `boolean`, so `= true` says exactly what the bare
-					// `WHERE "isReal" AND "isActive"` said — and each binds a parameter, which is
-					// what keeps this query off postgres.js's SIMPLE protocol.
-					.where("isReal", "=", true)
-					.where("isActive", "=", true)
-					.compile(),
-		);
-
-		// marketplaceId -> merchants selling there; plus merchantId -> name lookup
-		const merchantsByMarketplace = new Map<string, { merchantId: string; merchantName: string }[]>();
-		const knownMerchantIds = new Set<string>();
-		const merchantNameById = new Map<string, string>();
-		for (const r of rows) {
-			knownMerchantIds.add(r.merchantId);
-			merchantNameById.set(r.merchantId, r.storeName);
-			const arr = merchantsByMarketplace.get(r.marketplaceId) ?? [];
-			if (!arr.some((m) => m.merchantId === r.merchantId)) {
-				arr.push({ merchantId: r.merchantId, merchantName: r.storeName });
-			}
-			merchantsByMarketplace.set(r.marketplaceId, arr);
-		}
-
-		const seen = new Set<string>(); // `${merchantId}\t${marketplaceId}`
-		const result: ResolvedStore[] = [];
-
-		const pushStore = (merchantId: string, merchantName: string, info: AmazonMarketplaceInfo) => {
-			const key = `${merchantId}\t${info.marketplaceId}`;
-			if (seen.has(key)) return;
-			seen.add(key);
-			result.push({
-				merchantId,
-				merchantName,
-				marketplaceId: info.marketplaceId,
-				countryCode: info.countryCode,
-				currency: info.defaultCurrencyCode,
-				storeName: `Amazon.${info.domainName.replace("www.amazon.", "")}`,
-			});
-		};
-
-		const tokens = spec.split(",").map((s) => s.trim()).filter(Boolean);
-		for (const token of tokens) {
-			const dashIdx = token.indexOf("-");
-			if (dashIdx > 0) {
-				// {merchantId}-{scope}
-				const merchantId = token.slice(0, dashIdx);
-				const scope = token.slice(dashIdx + 1);
-				if (!knownMerchantIds.has(merchantId)) {
-					return yield* Effect.fromResult(fail(
-						`Unknown merchant '${merchantId}' in store token '${token}'. Known merchants come from amazon_store.`,
-					));
-				}
-				const infos = resolveScope(scope);
-				if (infos.length === 0) {
-					return yield* Effect.fromResult(fail(
-						`Unknown store scope '${scope}' in token '${token}'. Valid: country codes, regions (na,eu,fe), marketplace IDs, or *.`,
-					));
-				}
-				const merchantName = merchantNameById.get(merchantId)!;
-				for (const info of infos) {
-					const ms = merchantsByMarketplace.get(info.marketplaceId) ?? [];
-					if (ms.some((m) => m.merchantId === merchantId)) {
-						pushStore(merchantId, merchantName, info);
-					}
-				}
-			} else {
-				// Bare scope -> every merchant selling in the resolved marketplace(s)
-				const infos = resolveScope(token);
-				if (infos.length === 0) {
-					return yield* Effect.fromResult(fail(
-						`Unknown store '${token}'. Valid: country codes, regions (na,eu,fe), marketplace IDs, '*', or '{merchantId}-{scope}'.`,
-					));
-				}
-				for (const info of infos) {
-					const ms = merchantsByMarketplace.get(info.marketplaceId) ?? [];
-					for (const m of ms) pushStore(m.merchantId, m.merchantName, info);
-				}
-			}
-		}
-
-		if (result.length === 0) {
-			return yield* Effect.fromResult(
-				fail("No stores resolved (no active merchant sells in the requested marketplace[s])"),
-			);
-		}
-		return result;
-	});
-}
-
 // Distinct marketplaces among the resolved stores (multiple merchants can
 // share one marketplace), used for currency / marketplace-keyed SQL.
-function distinctMarketplaces(stores: ResolvedStore[]): ResolvedStore[] {
+export function distinctMarketplaces(stores: readonly ResolvedStore[]): ResolvedStore[] {
 	const seen = new Set<string>();
 	const out: ResolvedStore[] = [];
 	for (const s of stores) {
@@ -295,7 +148,7 @@ function distinctMarketplaces(stores: ResolvedStore[]): ResolvedStore[] {
 }
 
 // Distinct merchants among the resolved stores.
-function distinctMerchants(stores: ResolvedStore[]): ResolvedStore[] {
+function distinctMerchants(stores: readonly ResolvedStore[]): ResolvedStore[] {
 	const seen = new Set<string>();
 	const out: ResolvedStore[] = [];
 	for (const s of stores) {
@@ -364,7 +217,7 @@ export function resolveWhen(
  * for an ASIN the table does not map. The probe asks `to_regclass` against the
  * connection's `search_path`, the same question the queries themselves ask.
  */
-function probeFamilyTable(db: CanonicalDb, sql: postgres.Sql): Effect.Effect<boolean, Error> {
+export function probeFamilyTable(db: CanonicalDb, sql: CanonicalQueryRunner): Effect.Effect<boolean, Error> {
 	return Effect.map(
 		probeRelations(db, sql, ["brand_config_amazon_asin"]),
 		(present) => present.has("brand_config_amazon_asin"),
@@ -499,7 +352,7 @@ const TIME_UNIT_OUTPUT_COLS = ["dateFirst", "dateLast"];
  * differs per position. `ksql.ref` and `ksql.lit` only. `UNRESOLVED_ASIN` is a
  * source constant and stays a literal, exactly as it was.
  */
-function resolvedAsinExpr(): RawBuilder<string> {
+export function resolvedAsinExpr(): RawBuilder<string> {
 	return ksql<string>`COALESCE(NULLIF(${ksql.ref("r.advertisedProductId")}, ${ksql.lit("")}), ${
 		ksql.ref("sb_lookup.first_asin")
 	}, ${ksql.lit(UNRESOLVED_ASIN)})`;
@@ -631,7 +484,7 @@ function textVal(value: string): DimExpression<string> {
  * which is a strict improvement — and none of these expressions reaches a GROUP
  * BY, so the bound parameters cannot trip the parse-tree-equality rule.
  */
-function caseOverRef(
+export function caseOverRef(
 	ref: string,
 	rows: readonly ResolvedStore[],
 	match: (store: ResolvedStore) => string,
@@ -661,7 +514,7 @@ interface DimExprs {
 
 function buildDimExprs(
 	dims: GroupByDim[],
-	stores: ResolvedStore[],
+	stores: readonly ResolvedStore[],
 	resolvedAsin: RawBuilder<string>,
 	familyTable: boolean,
 ): Result.Result<DimExprs, Error> {
@@ -800,7 +653,9 @@ function buildDimExprs(
 // `currency` and `marketplaceId` both come from the static `amazonConstants` marketplace
 // table, never from the DB or from caller text. They were interpolated as quoted SQL
 // literals and are now bound, which is strictly safer; neither form reaches a GROUP BY.
-function currencyCaseExpr(stores: ResolvedStore[]): Result.Result<AliasedExpression<string | null, string>, Error> {
+function currencyCaseExpr(
+	stores: readonly ResolvedStore[],
+): Result.Result<AliasedExpression<string | null, string>, Error> {
 	return Result.gen(function* () {
 		const currencies = new Set(stores.map((s) => s.currency));
 		if (currencies.size <= 1) {
@@ -843,12 +698,13 @@ function queryJoins(plan: DimPlan, filter: FilterExpr | null, familyTable: boole
  * The store predicate binds BOTH halves of each pair. The string-built version
  * bound `merchantId` and interpolated `marketplaceId` as a quoted literal.
  */
-function sbAsinLookup(db: CanonicalDb, stores: ResolvedStore[]) {
+export function sbAsinLookup(db: CanonicalDb, stores: readonly ResolvedStore[]) {
 	return db.with("sb_asin_lookup", (qb) =>
 		qb
 			.selectFrom("amzadapi_exports_v1__ad")
 			.select((eb) => [
 				"adId",
+				"merchantId",
 				"marketplaceId",
 				eb.fn.coalesce(
 					jsonbText(eb.ref("creative"), "products", 0, "productId"),
@@ -878,7 +734,7 @@ function sbAsinLookup(db: CanonicalDb, stores: ResolvedStore[]) {
  */
 function query1Base(
 	db: CanonicalDb,
-	stores: ResolvedStore[],
+	stores: readonly ResolvedStore[],
 	joins: QueryJoins,
 	country: Expression<string | null>,
 ) {
@@ -922,7 +778,7 @@ function query1Base(
 
 function buildQuery1(
 	db: CanonicalDb,
-	stores: ResolvedStore[],
+	stores: readonly ResolvedStore[],
 	range: DateInterval,
 	dims: GroupByDim[],
 	timeUnit: TimeUnit | null,
@@ -1019,7 +875,7 @@ function buildQuery1(
 /** Query 2's FROM and its joins. See {@link query1Base} for the `$if` reasoning. */
 function query2Base(
 	db: CanonicalDb,
-	stores: ResolvedStore[],
+	stores: readonly ResolvedStore[],
 	joins: QueryJoins,
 	country: Expression<string | null>,
 ) {
@@ -1064,7 +920,7 @@ function query2Base(
 
 function buildQuery2(
 	db: CanonicalDb,
-	stores: ResolvedStore[],
+	stores: readonly ResolvedStore[],
 	range: DateInterval,
 	dims: GroupByDim[],
 	timeUnit: TimeUnit | null,
@@ -1295,7 +1151,7 @@ function mergeResults(
 		if (derivedFlag) {
 			const derived: Record<string, number | null> = {
 				ctr: impressions > 0 ? round4(clicks / impressions) : null,
-				cr: clicks > 0 ? round4(purchases / clicks) : null,
+				cr: calcAdConversionRate({ purchases, clicks }),
 				cpc: clicks > 0 ? round2(spend / clicks) : null,
 				acos: revenue > 0 ? round4(spend / revenue) : null,
 				roas: spend > 0 ? round2(revenue / spend) : null,
@@ -1349,6 +1205,14 @@ function round2(n: number): number {
 
 function round4(n: number): number {
 	return Math.round(n * 10000) / 10000;
+}
+
+/** Orders per click, as a fraction rounded to four decimal places, or null without positive clicks. */
+export function calcAdConversionRate({ purchases, clicks }: {
+	readonly purchases: number;
+	readonly clicks: number;
+}): number | null {
+	return clicks > 0 ? round4(purchases / clicks) : null;
 }
 
 // ---------------------------------------------------------------------------

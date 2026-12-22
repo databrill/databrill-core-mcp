@@ -194,7 +194,7 @@ function makeUnsupportedFormatError(ast: Exclude<WhenAst, WhenAst_Duration>): Wh
 }
 
 /** Midnight UTC of a day. `DateTime.make` reads 30 February as 2 March, so the day must also format back to itself. */
-function parseCalendarDay(day: string): Result.Result<DateTime.Utc, RangeError> {
+export function parseCalendarDay(day: string): Result.Result<DateTime.Utc, RangeError> {
 	return DateTime.make(day).pipe(
 		Result.fromOption(() => new RangeError(`Invalid date: ${day}`)),
 		Result.filterOrFail(

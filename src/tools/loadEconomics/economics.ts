@@ -1,6 +1,10 @@
 /**
- * Profitability compute — ported verbatim (logic) from the original
+ * Profitability compute — ported from the original
  * `listingAnalysis/economics.ts`. Pure: no DB, no marketplace coupling.
+ * The advertising rates cover all included ad types; the reference limits CPC
+ * and conversion rate to Sponsored Products. Profitability credits halo-out
+ * from Amazon's per-advertised-ASIN salesHalo metric. The reference attributes
+ * campaign halo-out to a dominant advertised ASIN, so halo profit can differ.
  *
  * Needs per-ASIN cost inputs (price/COGS/fees) supplied by the caller, who reads
  * them from the client DB (`amzreport_FBA_FEE_PREVIEW` and the `UNIT_COGS`
@@ -31,18 +35,24 @@ type EconomicsSource = "sheet" | "default" | "missing";
 
 /** Ad totals per advertised ASIN — the rollup `computeEconomics` consumes. */
 export interface AdvertisedAsinRollup {
-	asin: string;
-	totalSpend: number;
-	totalDirectOrders: number;
-	totalDirectRev: number;
-	totalHaloRev: number;
-	avgCpc: number;
-	avgCr: number; // percent
-	avgAcos: number; // percent
-	avgRoas: number;
+	readonly asin: string;
+	readonly totalSpend: number;
+	readonly totalDirectOrders: number;
+	readonly totalDirectUnits: number;
+	readonly totalDirectRev: number;
+	readonly totalHaloRevIn: number;
+	readonly totalHaloRevOut: number;
+	readonly totalHaloUnitsIn: number;
+	readonly totalHaloUnitsOut: number;
+	readonly avgCpc: number;
+	readonly avgCr: number; // orders per click, percent
+	readonly avgUnitsPerClickPct: number;
+	readonly avgAcos: number; // percent
+	readonly avgRoas: number;
 }
 
-export interface PerSaleEconomics {
+/** The per-unit monetary fields divide by direct ad-attributed units. */
+export interface PerUnitEconomics {
 	asin: string;
 	price: number;
 	cogs: number;
@@ -51,10 +61,10 @@ export interface PerSaleEconomics {
 	storage: number;
 	netBeforeAds: number;
 	netMarginPct: number;
-	avgAdCostPerSale: number;
-	netPerAdSaleNoHalo: number;
-	haloProfitPerAdSale: number;
-	netPerAdSaleWithHalo: number;
+	avgAdCostPerUnit: number;
+	netPerAdUnitNoHalo: number;
+	haloProfitPerAdUnit: number;
+	netPerAdUnitWithHalo: number;
 	source: EconomicsSource;
 }
 
@@ -66,7 +76,7 @@ export function computeEconomics(
 	advertisedAsins: AdvertisedAsinRollup[],
 	economics: EconomicsInput | null,
 	familyMarginOverridePct?: number,
-): PerSaleEconomics[] {
+): PerUnitEconomics[] {
 	if (!economics) {
 		return advertisedAsins.map((a) => ({
 			asin: a.asin,
@@ -77,10 +87,10 @@ export function computeEconomics(
 			storage: 0,
 			netBeforeAds: 0,
 			netMarginPct: 0,
-			avgAdCostPerSale: 0,
-			netPerAdSaleNoHalo: 0,
-			haloProfitPerAdSale: 0,
-			netPerAdSaleWithHalo: 0,
+			avgAdCostPerUnit: 0,
+			netPerAdUnitNoHalo: 0,
+			haloProfitPerAdUnit: 0,
+			netPerAdUnitWithHalo: 0,
 			source: "missing",
 		}));
 	}
@@ -96,12 +106,12 @@ export function computeEconomics(
 		const referralFee = round2(price * referralPct);
 		const netBeforeAds = round2(price - cogs - fbaPickPack - referralFee - storage);
 		const netMarginPct = price > 0 ? round2((netBeforeAds / price) * 100) : 0;
-		const avgAdCostPerSale = a.totalDirectOrders > 0 ? round2(a.totalSpend / a.totalDirectOrders) : 0;
-		const netPerAdSaleNoHalo = round2(netBeforeAds - avgAdCostPerSale);
+		const avgAdCostPerUnit = a.totalDirectUnits > 0 ? round2(a.totalSpend / a.totalDirectUnits) : 0;
+		const netPerAdUnitNoHalo = round2(netBeforeAds - avgAdCostPerUnit);
 		const familyMarginPct = familyMarginOverridePct ?? netMarginPct;
-		const haloRevPerAdSale = a.totalDirectOrders > 0 ? a.totalHaloRev / a.totalDirectOrders : 0;
-		const haloProfitPerAdSale = round2(haloRevPerAdSale * (familyMarginPct / 100));
-		const netPerAdSaleWithHalo = round2(netPerAdSaleNoHalo + haloProfitPerAdSale);
+		const haloRevPerAdUnit = a.totalDirectUnits > 0 ? a.totalHaloRevOut / a.totalDirectUnits : 0;
+		const haloProfitPerAdUnit = round2(haloRevPerAdUnit * (familyMarginPct / 100));
+		const netPerAdUnitWithHalo = round2(netPerAdUnitNoHalo + haloProfitPerAdUnit);
 		return {
 			asin: a.asin,
 			price,
@@ -111,10 +121,10 @@ export function computeEconomics(
 			storage,
 			netBeforeAds,
 			netMarginPct,
-			avgAdCostPerSale,
-			netPerAdSaleNoHalo,
-			haloProfitPerAdSale,
-			netPerAdSaleWithHalo,
+			avgAdCostPerUnit,
+			netPerAdUnitNoHalo,
+			haloProfitPerAdUnit,
+			netPerAdUnitWithHalo,
 			source,
 		};
 	});

@@ -14,7 +14,7 @@
  */
 import { resolveProductsForStores } from "../../productSelection.ts";
 import { createCanonicalQueryBuilder, probeRelations } from "@jsr/databrill__core-pg-kysely/canonical";
-import { Effect, Result } from "effect";
+import { Array, Effect, Order, Result } from "effect";
 import { sql as ksql } from "kysely";
 import { DateTime } from "luxon";
 import type { Sql } from "postgres";
@@ -22,7 +22,7 @@ import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { makeCompositeKey } from "../../makeCompositeKey.ts";
 import { resolveWhenDateInterval } from "../../resolveWhenDateInterval.ts";
 import { runCompiled } from "../../runCompiled.ts";
-import { type ResolvedStore, resolveStores } from "../loadAds/loadAds.ts";
+import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import { loadStockoutsFromFbaInventoryHistory } from "./loadStockoutsFromFbaInventoryHistory.ts";
 import {
 	addDaysToIsoDate,
@@ -124,20 +124,29 @@ interface StoreToday {
 	readonly today: string;
 }
 
-export function calcStoreTodays(stores: readonly ResolvedStore[]): Result.Result<readonly StoreToday[], Error> {
-	const out: StoreToday[] = [];
-	for (const store of stores) {
-		const timeZone = marketplaceIdToMarketplaceInfo[store.marketplaceId]?.timeZone;
-		if (timeZone === undefined) {
-			return Result.fail(new Error(`No time zone is known for marketplace ${store.marketplaceId}`));
+export function calcStoreTodays(
+	stores: Array.NonEmptyReadonlyArray<ResolvedStore>,
+): Result.Result<Array.NonEmptyReadonlyArray<StoreToday>, Error> {
+	return Result.gen(function* () {
+		const [first, ...rest] = stores;
+		const out: Array.NonEmptyArray<StoreToday> = [yield* calcStoreToday(first)];
+		for (const store of rest) {
+			out.push(yield* calcStoreToday(store));
 		}
-		const today = DateTime.now().setZone(timeZone).toISODate();
-		if (today === null) {
-			return Result.fail(new Error(`Could not compute today in ${timeZone}`));
-		}
-		out.push({ store, today });
+		return out;
+	});
+}
+
+function calcStoreToday(store: ResolvedStore): Result.Result<StoreToday, Error> {
+	const timeZone = marketplaceIdToMarketplaceInfo[store.marketplaceId]?.timeZone;
+	if (timeZone === undefined) {
+		return Result.fail(new Error(`No time zone is known for marketplace ${store.marketplaceId}`));
 	}
-	return Result.succeed(out);
+	const today = DateTime.now().setZone(timeZone).toISODate();
+	if (today === null) {
+		return Result.fail(new Error(`Could not compute today in ${timeZone}`));
+	}
+	return Result.succeed({ store, today });
 }
 
 interface StoreProbeRow {
@@ -302,10 +311,7 @@ export function loadAmazonFbaStockouts(
 
 		const resolvedStores = yield* resolveStores(storesSpec, sql);
 		const storeTodays = yield* Effect.fromResult(calcStoreTodays(resolvedStores));
-		const dateLastAllowed = storeTodays.map((entry) => entry.today).sort().at(-1);
-		if (dateLastAllowed === undefined) {
-			return yield* Effect.fail(new Error("No stores resolved"));
-		}
+		const dateLastAllowed = Array.max(Array.map(storeTodays, (entry) => entry.today), Order.String);
 		const { dateFirst, dateLast } = yield* Effect.fromResult(
 			resolveWhenDateInterval({ when: params.when ?? DEFAULT_WHEN, dateLast: dateLastAllowed }),
 		);

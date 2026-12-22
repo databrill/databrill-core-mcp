@@ -13,6 +13,7 @@ import { loadAdsTool } from "./tools/loadAds/contract.ts";
 import { loadEconomicsTool } from "./tools/loadEconomics/contract.ts";
 import { loadProductsTool } from "./tools/loadProducts/contract.ts";
 import { loadRankTool } from "./tools/loadRank/contract.ts";
+import { loadSearchTermsTool } from "./tools/loadSearchTerms/contract.ts";
 import { loadSqpTool } from "./tools/loadSqp/contract.ts";
 import { loadTrafficTool } from "./tools/loadTraffic/contract.ts";
 import { loadAmazonFbaStockoutsTool } from "./tools/loadAmazonFbaStockouts/contract.ts";
@@ -48,6 +49,7 @@ export type McpToolAccess = "read" | "write";
 // the general SQL surface.
 export const tools: readonly McpTool[] = [
 	loadAdsTool,
+	loadSearchTermsTool,
 	loadTrafficTool,
 	loadSqpTool,
 	loadRankTool,

@@ -48,7 +48,8 @@ import type postgres from "postgres";
 import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
-import { resolveStores, resolveWhen } from "../loadAds/loadAds.ts";
+import { resolveStores } from "../../resolveStores.ts";
+import { resolveWhen } from "../loadAds/loadAds.ts";
 import {
 	DEFAULT_KEYWORD_LIMIT,
 	type LoadSqpParams,

@@ -11,7 +11,7 @@ import { CATALOG_ROWS_SQL } from "../../catalogRows.ts";
 import { Effect } from "effect";
 import type { Sql } from "postgres";
 import { tryPromiseOrOperationError } from "../../effectErrors.ts";
-import { resolveStores } from "../loadAds/loadAds.ts";
+import { resolveStores } from "../../resolveStores.ts";
 import { createRowAccumulator, envelopeByteLength, MAX_RESULT_BYTES } from "../../sqlGuardrails.ts";
 import {
 	COLUMNS_AVAILABLE,

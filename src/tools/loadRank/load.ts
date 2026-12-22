@@ -26,7 +26,8 @@ import postgres from "postgres";
 import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { runCompiled } from "../../runCompiled.ts";
-import { resolveStores, resolveWhen } from "../loadAds/loadAds.ts";
+import { resolveStores } from "../../resolveStores.ts";
+import { resolveWhen } from "../loadAds/loadAds.ts";
 import type { LoadRankParams, LoadRankResult, RankCategoryKind, RankPoint } from "./types.ts";
 
 function fail(msg: string): Result.Result<never, Error> {

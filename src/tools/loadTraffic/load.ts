@@ -16,11 +16,11 @@ import {
 	loadAmazonReportSalesAndTraffic,
 	MISSING_FAMILY,
 } from "@jsr/databrill__core-pg-kysely/canonical";
-import { Effect, Result } from "effect";
+import { Array, Effect, Order, Result } from "effect";
 import type postgres from "postgres";
 import type { DateInterval } from "../../DateInterval.ts";
 import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
-import { type ResolvedStore, resolveStores } from "../loadAds/loadAds.ts";
+import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import {
 	type LoadTrafficParams,
 	type LoadTrafficResult,
@@ -80,25 +80,34 @@ function parseTrafficTimeUnit(value: string): Result.Result<TrafficTimeUnit, Err
 	});
 }
 
-function groupStoresByMarketplace(stores: readonly ResolvedStore[]): MarketplaceGroup[] {
-	const groups = new Map<string, MarketplaceGroup>();
+function groupStoresByMarketplace(
+	stores: Array.NonEmptyReadonlyArray<ResolvedStore>,
+): Array.NonEmptyReadonlyArray<MarketplaceGroup> {
+	function initGroup(store: ResolvedStore): MarketplaceGroup {
+		return {
+			marketplaceId: store.marketplaceId,
+			countryCode: store.countryCode,
+			stores: [],
+			merchantIds: new Set<string>(),
+		};
+	}
+
+	const first = initGroup(stores[0]);
+	const orderedGroups: Array.NonEmptyArray<MarketplaceGroup> = [first];
+	const groups = new Map<string, MarketplaceGroup>([[first.marketplaceId, first]]);
 	for (const store of stores) {
 		let group = groups.get(store.marketplaceId);
 		if (group === undefined) {
-			group = {
-				marketplaceId: store.marketplaceId,
-				countryCode: store.countryCode,
-				stores: [],
-				merchantIds: new Set<string>(),
-			};
+			group = initGroup(store);
 			groups.set(store.marketplaceId, group);
+			orderedGroups.push(group);
 		}
 		if (!group.merchantIds.has(store.merchantId)) {
 			group.merchantIds.add(store.merchantId);
 			group.stores.push({ merchantId: store.merchantId, marketplaceId: store.marketplaceId });
 		}
 	}
-	return [...groups.values()];
+	return orderedGroups;
 }
 
 function resultError(result: AmazonReportSalesAndTrafficResult): string {
@@ -186,7 +195,10 @@ export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effec
 			group: MarketplaceGroup,
 			window: CanonicalWindow,
 			measures: readonly string[],
-		): Effect.Effect<AmazonReportSalesAndTrafficResult, Error> {
+		): Effect.Effect<
+			{ readonly group: MarketplaceGroup; readonly result: AmazonReportSalesAndTrafficResult },
+			Error
+		> {
 			return loadAmazonReportSalesAndTraffic(db, sql, {
 				level,
 				timeGranularity: timeUnit,
@@ -194,54 +206,40 @@ export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effec
 				stores: group.stores,
 				asins: productAsins === null ? undefined : [...(productAsins.get(group.marketplaceId) ?? [])],
 				measures,
-			});
+			}).pipe(Effect.map((result) => ({ group, result })));
 		}
 
 		let range: DateInterval;
 		if (when.kind === "explicit") {
 			range = when.interval;
 		} else {
-			const probes = yield* Effect.all(
-				marketplaceGroups.map((group) => loadGroup(group, { kind: "trailingDays", days: 1 }, ["sessions"])),
+			const probes = yield* Effect.forEach(
+				marketplaceGroups,
+				(group) => loadGroup(group, { kind: "trailingDays", days: 1 }, ["sessions"]),
 				{ concurrency: "unbounded" },
 			);
-			let dateLast: string | null = null;
-			for (let index = 0; index < probes.length; index++) {
-				const probe = probes[index];
-				const group = marketplaceGroups[index];
-				if (probe === undefined || group === undefined) {
-					return yield* Effect.fromResult(fail("Internal loadTraffic marketplace probe mismatch"));
+			const dates = yield* Effect.forEach(probes, ({ group, result }) => {
+				if (result.window === null) {
+					return Effect.fail(new Error(`${group.countryCode}: ${resultError(result)}`));
 				}
-				if (probe.window === null) {
-					return yield* Effect.fromResult(fail(`${group.countryCode}: ${resultError(probe)}`));
-				}
-				if (dateLast === null || probe.window.dateLast < dateLast) {
-					dateLast = probe.window.dateLast;
-				}
-			}
-			if (dateLast === null) {
-				return yield* Effect.fromResult(fail("No Sales and Traffic marketplaces were resolved"));
-			}
+				return Effect.succeed(result.window.dateLast);
+			});
+			const dateLast = Array.min(dates, Order.String);
 			range = yield* Effect.fromResult(calcWhenDateInterval(when.duration, { dateLast }));
 		}
 
-		const canonicalResults = yield* Effect.all(
-			marketplaceGroups.map((group) =>
+		const canonicalResults = yield* Effect.forEach(
+			marketplaceGroups,
+			(group) =>
 				loadGroup(
 					group,
 					{ kind: "explicit", dateFirst: range.dateFirst, dateLast: range.dateLast },
 					LOAD_TRAFFIC_CANONICAL_MEASURES,
-				)
-			),
+				),
 			{ concurrency: "unbounded" },
 		);
 		const data: TrafficRow[] = [];
-		for (let index = 0; index < canonicalResults.length; index++) {
-			const result = canonicalResults[index];
-			const group = marketplaceGroups[index];
-			if (result === undefined || group === undefined) {
-				return yield* Effect.fromResult(fail("Internal loadTraffic marketplace result mismatch"));
-			}
+		for (const { group, result } of canonicalResults) {
 			if (when.kind === "trailing" && result.window === null) {
 				return yield* Effect.fromResult(fail(`${group.countryCode}: ${resultError(result)}`));
 			}

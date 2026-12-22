@@ -11,7 +11,7 @@ import type { AdMetrics } from "../../AdMetrics.ts";
 import { sinceDaysAgo } from "../../clientData.ts";
 import { groupByWith } from "../../groupByWith.ts";
 import { summarizeAdMetrics } from "../../summarizeAdMetrics.ts";
-import { resolveStores } from "../loadAds/loadAds.ts";
+import { resolveStores } from "../../resolveStores.ts";
 import { effectiveVelocityDays, loadLowInventory } from "./lowInventory.ts";
 import { loadFamilyWindow } from "./familyWindow.ts";
 import type {

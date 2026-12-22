@@ -187,6 +187,7 @@ CLIENT=exampleclient AGENCY_REPO=~/src/agency-repo bun run test/parity_salesDrop
 ## Tool surface
 
 - `loadAds`, `loadTraffic`, `loadSqp`, `loadRank`, and `loadEconomics`
+- `loadSearchTerms` for reported Amazon Ads terms, spending and conversions
 - `loadProducts` for product discovery (see below)
 - `loadAmazonFbaStockouts` for stockout episodes per merchant, marketplace and FNSKU, from FBA inventory history and, for the days before a store's history starts, the FBA inventory ledger; `stores` is required
 - `loadTflInventory` when the selected workspace enables `tflInventory`
@@ -199,6 +200,75 @@ CLIENT=exampleclient AGENCY_REPO=~/src/agency-repo bun run test/parity_salesDrop
   to `registerTools`. The hosted MCP server supplies it; local stdio does not.
   It accepts only a `message` and sends it as the signed-in user's feedback. A
   problem that needs an answer goes to Contact support, under Help in DataBrill.
+
+## Search-term analysis
+
+Use `loadSearchTerms` for keyword harvesting and negative-keyword analysis. The
+`searchTerm` is the original term reported by Amazon, which can be a product
+identifier. Every row is one term, merchant, marketplace and source currency
+(null for blank), with the totals for impressions, clicks, spend, purchases,
+units and sales over the interval. Purchases, units and sales include the
+attribution components of the report.
+
+`groupBy` is required and splits those rows further. It is a comma-separated list
+of:
+
+- `campaign`, which adds `campaignId`
+- `adGroup`, which adds `adGroupId`
+- `target`, which adds the bid target as `target` and `targetMatchType`
+- `adProduct`
+- `asin`, the advertised ASIN
+- `parentAsin`, from the marketplace's catalog, null when it gives no parent
+- `family`, the ASIN's configured family without its per-country overrides, as in
+  `loadAds`; null when the ASIN has none
+
+`products` is a separate choice: it takes family names, parent ASINs and child
+ASINs, as in `loadAds`, and selects rows without splitting them. A family with
+`--groupBy family` gives one total per term for the whole family, and the same
+family with `--groupBy asin` gives each term's total per child ASIN. A name that
+maps to no ASIN is dropped, and the call fails when none resolves.
+
+`clicksMin` keeps only rows with at least that many clicks, summed over the
+window for the row's group, so a finer `groupBy` drops more under the same value.
+
+`stores` uses the `loadAds` syntax. `when` accepts inclusive ISO intervals or
+durations up to 90 days. A duration ends at the selected stores' latest source
+date. `meta.stores` gives each selected pair's latest date and `meta.dateDataLatest`
+gives the latest across them, independently of the requested dates and filters.
+The optional `campaignId`, `adGroupId`, `searchTerm` and `adProduct` filters use
+exact text. All filters combine with AND.
+
+The first call below lists the terms behind one family per campaign, ad group and
+bid target, where a negative keyword would be set. The second could find the
+synthetic term `blue lunch bag` with spend of 12 and zero purchases for the target
+`lunch bag`. Such rows belong in the analysis alongside converting terms.
+
+```bash
+bun run bin/cli.ts loadSearchTerms --wsid 100000001 --stores US --when P30D --products Garlic_Press --groupBy campaign,adGroup,target --clicksMin 10
+bun run bin/cli.ts loadSearchTerms --wsid 100000001 --stores US --when P7D --groupBy campaign,adGroup,target --searchTerm 'blue lunch bag' --rowLimit 50
+```
+
+Rows are ordered by spend descending with a consistent identity tie-break.
+`rowLimit` is 1–1000 (default 100) and `offset` is 0–10000 (default 0).
+If `meta.hasMore` is true, use `meta.nextOffset` and the explicit interval from
+`meta.dateFirst` and `meta.dateLast` with the same `groupBy` and filters. If
+`meta.narrowingRequired` is true, narrow the interval, products, campaign, ad group
+or term, or raise `clicksMin`. Ingestion can revise results between pages, so any
+totals calculated from a page cover just the returned rows.
+
+A call that times out needs fewer stores, a shorter interval or one `campaignId`.
+`products` and `clicksMin` help less, because the report rows of the whole interval
+are still read.
+
+Coverage includes named terms in the Search ASIN Placement report. Sponsored
+Brands can report a figure per advertised ASIN, as an aggregate without an ASIN, or
+both. Each figure counts once: the per-ASIN rows when there are any, else the
+aggregate row, which is assigned to the first ASIN of its ad's creative. Rows
+without a known ASIN have `asin` `B0000000000` and match no `products` filter. Ad
+formats without reported terms are absent, source impressions are incomplete,
+recent conversions may change and historical ingestion duplicates can affect
+totals. Use `loadAds` for product and campaign performance. The term-level tool
+provides source totals without CTR or other derived ratios.
 
 ## Product discovery
 

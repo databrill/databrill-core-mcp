@@ -30,6 +30,8 @@ import { executeSql } from "../src/tools/executeSql/execute.ts";
 import { listTables } from "../src/tools/listTables/load.ts";
 import { writeSql } from "../src/tools/writeSql/write.ts";
 import { loadAds } from "../src/tools/loadAds/loadAds.ts";
+import { loadSearchTerms } from "../src/tools/loadSearchTerms/load.ts";
+import { SEARCH_TERM_GROUP_BY } from "../src/tools/loadSearchTerms/types.ts";
 import { loadTraffic } from "../src/tools/loadTraffic/load.ts";
 import { loadSqp } from "../src/tools/loadSqp/load.ts";
 import { loadRank } from "../src/tools/loadRank/load.ts";
@@ -128,6 +130,44 @@ const program = Effect.gen(function* () {
 			"Fetch Amazon advertising metrics aggregated by dimensions (the dbl-metrics-ads loader)",
 		),
 	);
+
+	const loadSearchTermsCommand = Command.make(
+		"loadSearchTerms",
+		{
+			wsid: wsidOption,
+			stores: Flag.String("stores"),
+			when: Flag.String("when"),
+			groupBy: Flag.String("groupBy").pipe(
+				Flag.withDescription(`Comma-separated, from ${SEARCH_TERM_GROUP_BY.join(", ")}`),
+			),
+			products: Flag.String("products").pipe(Flag.optional),
+			clicksMin: Flag.Int("clicksMin").pipe(Flag.optional),
+			campaignId: Flag.String("campaignId").pipe(Flag.optional),
+			adGroupId: Flag.String("adGroupId").pipe(Flag.optional),
+			searchTerm: Flag.String("searchTerm").pipe(Flag.optional),
+			adProduct: Flag.String("adProduct").pipe(Flag.optional),
+			rowLimit: Flag.Int("rowLimit").pipe(Flag.optional),
+			offset: Flag.Int("offset").pipe(Flag.optional),
+		},
+		(o) =>
+			Effect.gen(function* () {
+				const sql = yield* resolveSql(o);
+				const result = yield* loadSearchTerms({
+					stores: o.stores,
+					when: o.when,
+					groupBy: o.groupBy,
+					products: Option.getOrUndefined(o.products),
+					clicksMin: Option.getOrUndefined(o.clicksMin),
+					campaignId: Option.getOrUndefined(o.campaignId),
+					adGroupId: Option.getOrUndefined(o.adGroupId),
+					searchTerm: Option.getOrUndefined(o.searchTerm),
+					adProduct: Option.getOrUndefined(o.adProduct),
+					rowLimit: Option.getOrUndefined(o.rowLimit),
+					offset: Option.getOrUndefined(o.offset),
+				}, sql);
+				yield* Effect.fromResult(printJson(result));
+			}),
+	).pipe(Command.withDescription("Fetch reported Amazon Ads search terms with spend and conversions"));
 
 	const salesDropDiagnosis = Command.make(
 		"salesDropDiagnosis",
@@ -519,6 +559,7 @@ const program = Effect.gen(function* () {
 		Command.withSubcommands([
 			listWorkspacesCommand,
 			loadAdsCommand,
+			loadSearchTermsCommand,
 			loadTrafficCommand,
 			loadSqpCommand,
 			loadRankCommand,

@@ -22,7 +22,7 @@ import {
 } from "../../clientData.ts";
 import type { DayMetric } from "../../clientData.ts";
 import { countryCodeToMarketplaceInfo } from "../../amazonConstants.ts";
-import type { ResolvedStore } from "../loadAds/loadAds.ts";
+import type { ResolvedStore } from "../../resolveStores.ts";
 import { loadLowInventory } from "../inventoryPacing/lowInventory.ts";
 import type { LowInventoryRow } from "../inventoryPacing/types.ts";
 import type { ContributingSignal, DropCause, InventoryFlag, LoadConfig, StoreDiagnosis, WindowAgg } from "./types.ts";

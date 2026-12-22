@@ -34,7 +34,7 @@ import { type ExpressionBuilder, type Kysely, sql as ksql } from "kysely";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
 import { jsonbInt, jsonbText } from "../../sqlJson.ts";
-import type { ResolvedStore } from "../loadAds/loadAds.ts";
+import type { ResolvedStore } from "../../resolveStores.ts";
 import type { LowInventoryRow } from "./types.ts";
 
 type CanonicalDb = ReturnType<typeof createCanonicalQueryBuilder> extends Kysely<infer D> ? D : never;
@@ -67,7 +67,7 @@ function noFnSkuKey(eb: FbaSummaryEb) {
 
 export function loadLowInventory(
 	sql: postgres.Sql,
-	stores: ResolvedStore[],
+	stores: readonly ResolvedStore[],
 	velocityDaysRequested: number,
 ): Effect.Effect<LowInventoryRow[], Error> {
 	return Effect.gen(function* () {

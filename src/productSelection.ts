@@ -1,11 +1,14 @@
-import { createCanonicalQueryBuilder, probeRelations } from "@jsr/databrill__core-pg-kysely/canonical";
+import {
+	type CanonicalQueryRunner,
+	createCanonicalQueryBuilder,
+	probeRelations,
+} from "@jsr/databrill__core-pg-kysely/canonical";
 import { runCompiled } from "./runCompiled.ts";
 import { catalogRows } from "./catalogRows.ts";
 import { Effect } from "effect";
 import type { Expression, RawBuilder, SqlBool } from "kysely";
 import { sql as ksql } from "kysely";
-import type { Sql } from "postgres";
-import type { ResolvedStore } from "./tools/loadAds/loadAds.ts";
+import type { ResolvedStore } from "./resolveStores.ts";
 
 /** Each marketplace retains its own expanded children through the source read. */
 export type ProductSelection = ReadonlyMap<string, readonly string[]>;
@@ -13,7 +16,7 @@ export type ProductSelection = ReadonlyMap<string, readonly string[]>;
 /** Resolve literal ASINs, local parent ASINs and configured families for each selected marketplace. */
 export function resolveProductsForStores(
 	products: string,
-	sql: Sql,
+	sql: CanonicalQueryRunner,
 	stores: readonly ResolvedStore[],
 	options?: { readonly warnOnMissingFamily?: boolean },
 ): Effect.Effect<ProductSelection, Error> {
@@ -47,7 +50,7 @@ const ASIN_PATTERN = /^(B0[A-Z0-9]{8}|[0-9]{9}[0-9X])$/i;
 /** Resolve tokens using the selected country's catalog row; families remain workspace-wide. */
 export function resolveProducts(
 	productsStr: string,
-	sql: Sql,
+	sql: CanonicalQueryRunner,
 	options: { readonly country: string | null; readonly warnOnMissingFamily?: boolean },
 ): Effect.Effect<string[], Error> {
 	return Effect.gen(function* () {
