@@ -12,7 +12,8 @@ const inputSchema = {
 	properties: {
 		sql: {
 			type: "string",
-			description: "Exactly ONE read-only SQL statement. Stacked statements are rejected by Postgres. " +
+			description:
+				"Exactly ONE read-only SQL statement. Stacked statements are rejected by Postgres. " +
 				"The connection is read-only: any write fails with a privilege error.",
 		},
 		limit: {
@@ -20,7 +21,8 @@ const inputSchema = {
 			minimum: 1,
 			maximum: MAX_ROW_LIMIT,
 			default: DEFAULT_ROW_LIMIT,
-			description: `Maximum rows to return (default ${DEFAULT_ROW_LIMIT}, maximum ${MAX_ROW_LIMIT}). ` +
+			description:
+				`Maximum rows to return (default ${DEFAULT_ROW_LIMIT}, maximum ${MAX_ROW_LIMIT}). ` +
 				"A larger request is rejected rather than clamped.",
 		},
 	},
@@ -39,7 +41,8 @@ export const executeSqlTool = {
 	name: "executeSql",
 	feature: SQL_FEATURE,
 	access: "read" as const,
-	description: "Run one read-only SQL statement against this workspace's own database and return the rows. " +
+	description:
+		"Run one read-only SQL statement against this workspace's own database and return the rows. " +
 		"Use listTables and describeTable first to discover the schema. EXPLAIN is supported and returns " +
 		"the plan as rows (one row per plan line, or a single parsed row with FORMAT JSON), as are SHOW " +
 		"and other statements that return rows without modifying data. Runs in a READ ONLY transaction " +

@@ -17,10 +17,11 @@
 import { Effect } from "effect";
 import { isMissingRelationOrColumn } from "./effectErrors.ts";
 import type { Sql } from "postgres";
-import { DateTime } from "luxon";
+import type { DateTime } from "luxon";
 import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { sql as ksql } from "kysely";
 import { countryCodeToMarketplaceInfo, marketplaceIdToMarketplaceInfo } from "./amazonConstants.ts";
+import { currentDateTime } from "./currentDateTime.ts";
 import { isoDateParam, runCompiled } from "./runCompiled.ts";
 import { kyselySbAggregateHasPerAsinTwin_SAP, SPONSORED_BRANDS } from "./kyselySbAggregateHasPerAsinTwin.ts";
 import { jsonbInt } from "./sqlJson.ts";
@@ -31,15 +32,13 @@ import { jsonbInt } from "./sqlJson.ts";
 export function discoverMerchantIds(sql: Sql): Effect.Effect<string[], Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amazon_merchant")
-					.select("merchantId")
-					.where("isActive", "=", true)
-					.orderBy("merchantId")
-					.compile(),
+		const rows = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amazon_merchant")
+				.select("merchantId")
+				.where("isActive", "=", true)
+				.orderBy("merchantId")
+				.compile(),
 		);
 		return rows.map((r) => r.merchantId);
 	});
@@ -49,16 +48,14 @@ export function discoverMerchantIds(sql: Sql): Effect.Effect<string[], Error> {
 export function discoverConfiguredCountries(sql: Sql): Effect.Effect<Set<string>, Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amazon_store")
-					.select("countryCode")
-					.distinct()
-					.where("isActive", "=", true)
-					.where("isReal", "=", true)
-					.compile(),
+		const rows = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amazon_store")
+				.select("countryCode")
+				.distinct()
+				.where("isActive", "=", true)
+				.where("isReal", "=", true)
+				.compile(),
 		);
 		const set = new Set<string>();
 		for (const r of rows) set.add(canonCountry(r.countryCode));
@@ -176,35 +173,36 @@ function isoDate(d: string | Date): string {
  */
 function loadDailySalesBySite(sql: Sql, merchantIds: string[], since: string): Effect.Effect<DailySales[], Error> {
 	return Effect.gen(function* () {
+		const now = yield* currentDateTime;
 		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amzreport_ALL_ORDERS")
-					.select((eb) => [
-						// The date column is cast to text in the QUERY: three consumers of
-						// this loader install three different postgres.js date parsers, and
-						// a text column is the only shape `isoDate` sees identically in all
-						// three. Do not move this into `isoDate`.
-						eb.cast<string>(eb.ref("localdate"), "text").as("date"),
-						eb.ref("merchant_id").as("merchantId"),
-						eb.ref("marketplace_id").as("marketplaceId"),
-						eb.fn.sum<string | null>(
-							ksql<string>`${eb.ref("item_price")}::numeric - COALESCE(${
-								eb.ref("item_promotion_discount")
-							}::numeric, 0)`,
-						).as("sales"),
-						eb.fn.max("currency").as("currency"),
-						eb.cast<number | null>(eb.fn.sum<string | null>("quantity"), "integer").as("units"),
-						eb.cast<number>(eb.fn.count("amazon_order_id").distinct(), "integer").as("orders"),
-					])
-					.where((eb) => eb("merchant_id", "=", eb.fn.any(ksql.val(merchantIds))))
-					.where("localdate", ">=", isoDateParam(since))
-					.where("localdate", "<", ksql<Temporal.PlainDate>`CURRENT_DATE`)
-					.where("order_status", "!=", "Cancelled")
-					.groupBy(["localdate", "merchant_id", "marketplace_id"])
-					.compile(),
+		const rows = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amzreport_ALL_ORDERS")
+				.select((eb) => [
+					// The date column is cast to text in the QUERY: three consumers of
+					// this loader install three different postgres.js date parsers, and
+					// a text column is the only shape `isoDate` sees identically in all
+					// three. Do not move this into `isoDate`.
+					eb.cast<string>(eb.ref("localdate"), "text").as("date"),
+					eb.ref("merchant_id").as("merchantId"),
+					eb.ref("marketplace_id").as("marketplaceId"),
+					eb.fn
+						.sum<string | null>(
+							ksql<string>`${eb.ref("item_price")}::numeric - COALESCE(${eb.ref(
+								"item_promotion_discount",
+							)}::numeric, 0)`,
+						)
+						.as("sales"),
+					eb.fn.max("currency").as("currency"),
+					eb.cast<number | null>(eb.fn.sum<string | null>("quantity"), "integer").as("units"),
+					eb.cast<number>(eb.fn.count("amazon_order_id").distinct(), "integer").as("orders"),
+				])
+				.where((eb) => eb("merchant_id", "=", eb.fn.any(ksql.val(merchantIds))))
+				.where("localdate", ">=", isoDateParam(since))
+				.where("localdate", "<", ksql<Temporal.PlainDate>`${now.toISO()}::text::timestamptz::date`)
+				.where("order_status", "!=", "Cancelled")
+				.groupBy(["localdate", "merchant_id", "marketplace_id"])
+				.compile(),
 		);
 		const out: DailySales[] = [];
 		for (const r of rows) {
@@ -228,37 +226,35 @@ function loadDailySalesBySite(sql: Sql, merchantIds: string[], since: string): E
 function loadDailyAdBySite(sql: Sql, merchantIds: string[], since: string): Effect.Effect<DailyAd[], Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay as r")
-					.select((eb) => [
-						// Cast to text in the query — see loadDailySalesBySite above.
-						eb.cast<string>(eb.ref("r.date"), "text").as("date"),
-						"r.merchantId",
-						"r.marketplaceId",
-						eb.fn.sum<string | null>(eb.cast<string>(eb.ref("r.totalCost"), "numeric")).as("spend"),
-						eb.cast<number | null>(eb.fn.sum<string | null>("r.clicks"), "integer").as("clicks"),
-						eb.cast<number | null>(eb.fn.sum<string | null>("r.impressions"), "integer").as(
-							"impressions",
-						),
-						eb.cast<number | null>(eb.fn.sum<string | null>("r.purchases"), "integer").as("orders"),
-						eb.fn.sum<string | null>(eb.cast<string>(eb.ref("r.sales"), "numeric")).as("adSales"),
-					])
-					.where((eb) => eb("r.merchantId", "=", eb.fn.any(ksql.val(merchantIds))))
-					.where("r.date", ">=", isoDateParam(since))
-					// Each Sponsored Brands key once: its per-ASIN rows, else its aggregate
-					// row (`kyselySbAggregateHasPerAsinTwin.ts`). SP and SD have no aggregate row.
-					.where((eb) =>
-						eb.not(eb.and([
+		const rows = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay as r")
+				.select((eb) => [
+					// Cast to text in the query — see loadDailySalesBySite above.
+					eb.cast<string>(eb.ref("r.date"), "text").as("date"),
+					"r.merchantId",
+					"r.marketplaceId",
+					eb.fn.sum<string | null>(eb.cast<string>(eb.ref("r.totalCost"), "numeric")).as("spend"),
+					eb.cast<number | null>(eb.fn.sum<string | null>("r.clicks"), "integer").as("clicks"),
+					eb.cast<number | null>(eb.fn.sum<string | null>("r.impressions"), "integer").as("impressions"),
+					eb.cast<number | null>(eb.fn.sum<string | null>("r.purchases"), "integer").as("orders"),
+					eb.fn.sum<string | null>(eb.cast<string>(eb.ref("r.sales"), "numeric")).as("adSales"),
+				])
+				.where((eb) => eb("r.merchantId", "=", eb.fn.any(ksql.val(merchantIds))))
+				.where("r.date", ">=", isoDateParam(since))
+				// Each Sponsored Brands key once: its per-ASIN rows, else its aggregate
+				// row (`kyselySbAggregateHasPerAsinTwin.ts`). SP and SD have no aggregate row.
+				.where((eb) =>
+					eb.not(
+						eb.and([
 							eb("r.adProduct", "=", SPONSORED_BRANDS),
 							eb("r.advertisedProductId", "=", ""),
 							eb.exists(kyselySbAggregateHasPerAsinTwin_SAP(db, "r")),
-						]))
-					)
-					.groupBy(["r.date", "r.merchantId", "r.marketplaceId"])
-					.compile(),
+						]),
+					),
+				)
+				.groupBy(["r.date", "r.merchantId", "r.marketplaceId"])
+				.compile(),
 		);
 		const out: DailyAd[] = [];
 		for (const r of rows) {
@@ -293,25 +289,25 @@ function loadDailySessionsBySite(
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
 		return yield* Effect.gen(function* () {
-			const rows = yield* runCompiled(
-				sql,
-				() =>
-					db
-						.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
-						.select((eb) => [
-							// Cast to text in the query — see loadDailySalesBySite above.
-							eb.cast<string>(eb.ref("date"), "text").as("date"),
-							"merchantId",
-							"marketplaceId",
-							eb.cast<number | null>(
+			const rows = yield* runCompiled(sql, () =>
+				db
+					.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
+					.select((eb) => [
+						// Cast to text in the query — see loadDailySalesBySite above.
+						eb.cast<string>(eb.ref("date"), "text").as("date"),
+						"merchantId",
+						"marketplaceId",
+						eb
+							.cast<number | null>(
 								eb.fn.sum<number | null>(jsonbInt(eb.ref("traffic"), "sessions")),
 								"integer",
-							).as("sessions"),
-						])
-						.where((eb) => eb("merchantId", "=", eb.fn.any(ksql.val(merchantIds))))
-						.where("date", ">=", isoDateParam(since))
-						.groupBy(["date", "merchantId", "marketplaceId"])
-						.compile(),
+							)
+							.as("sessions"),
+					])
+					.where((eb) => eb("merchantId", "=", eb.fn.any(ksql.val(merchantIds))))
+					.where("date", ">=", isoDateParam(since))
+					.groupBy(["date", "merchantId", "marketplaceId"])
+					.compile(),
 			);
 			const out: DailySessions[] = [];
 			for (const r of rows) {
@@ -325,8 +321,12 @@ function loadDailySessionsBySite(
 				});
 			}
 			return out;
-		}).pipe(Effect.catchIf(isMissingRelationOrColumn, () => Effect.succeed([]) // table/field absent — sessions unavailable for this client
-		));
+		}).pipe(
+			Effect.catchIf(
+				isMissingRelationOrColumn,
+				() => Effect.succeed([]), // table/field absent — sessions unavailable for this client
+			),
+		);
 	});
 }
 
@@ -362,12 +362,13 @@ export interface StoreDaily {
  * series. Stores whose latest data is older than `maxStaleDays` are dropped.
  */
 function mergeDaily(
+	now: DateTime,
 	sales: DailySales[],
 	ad: DailyAd[],
 	sessions: DailySessions[],
 	maxStaleDays = 14,
 ): StoreDaily[] {
-	const staleCutoff = DateTime.now().minus({ days: maxStaleDays }).toISODate()!;
+	const staleCutoff = now.minus({ days: maxStaleDays }).toISODate()!;
 	interface Acc {
 		merchantId: string;
 		site: string;
@@ -456,18 +457,21 @@ function sum<T>(rows: readonly T[], pick: (r: T) => number): number {
 }
 
 /** ISO date `n` days before today (local), for query `since` bounds. */
-export function sinceDaysAgo(n: number): string {
-	return DateTime.now().minus({ days: n }).toISODate()!;
+export function sinceDaysAgo(n: number): Effect.Effect<string> {
+	return Effect.map(currentDateTime, (now) => now.minus({ days: n }).toISODate()!);
 }
 
 /** Load + merge the per-store daily series for this client. */
 export function loadStoreSeries(sql: Sql, merchantIds: string[], since: string): Effect.Effect<StoreDaily[], Error> {
 	return Effect.gen(function* () {
-		const [sales, ad, sessions] = yield* Effect.all([
-			loadDailySalesBySite(sql, merchantIds, since),
-			loadDailyAdBySite(sql, merchantIds, since),
-			loadDailySessionsBySite(sql, merchantIds, since),
-		], { concurrency: 3 });
-		return mergeDaily(sales, ad, sessions);
+		const [sales, ad, sessions] = yield* Effect.all(
+			[
+				loadDailySalesBySite(sql, merchantIds, since),
+				loadDailyAdBySite(sql, merchantIds, since),
+				loadDailySessionsBySite(sql, merchantIds, since),
+			],
+			{ concurrency: 3 },
+		);
+		return mergeDaily(yield* currentDateTime, sales, ad, sessions);
 	});
 }

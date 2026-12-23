@@ -67,7 +67,7 @@ function parseTrafficGroupBy(value: string): Result.Result<TrafficGroupBy, Error
 		if (isTrafficGroupBy(value)) {
 			return value;
 		}
-		return (yield* fail(`Unknown groupBy '${value}'. Valid: ${VALID_TRAFFIC_GROUP_BY.join(", ")}`));
+		return yield* fail(`Unknown groupBy '${value}'. Valid: ${VALID_TRAFFIC_GROUP_BY.join(", ")}`);
 	});
 }
 
@@ -76,7 +76,7 @@ function parseTrafficTimeUnit(value: string): Result.Result<TrafficTimeUnit, Err
 		if (isTrafficTimeUnit(value)) {
 			return value;
 		}
-		return (yield* fail(`Unknown timeUnit '${value}'. Valid: ${VALID_TRAFFIC_TIME_UNITS.join(", ")}`));
+		return yield* fail(`Unknown timeUnit '${value}'. Valid: ${VALID_TRAFFIC_TIME_UNITS.join(", ")}`);
 	});
 }
 
@@ -148,8 +148,8 @@ function compareTrafficRows(left: TrafficRow, right: TrafficRow, groupBy: Traffi
 	if (period !== 0) {
 		return period;
 	}
-	const leftGroup = groupBy === "family" ? left.family ?? "" : left.asin ?? "";
-	const rightGroup = groupBy === "family" ? right.family ?? "" : right.asin ?? "";
+	const leftGroup = groupBy === "family" ? (left.family ?? "") : (left.asin ?? "");
+	const rightGroup = groupBy === "family" ? (right.family ?? "") : (right.asin ?? "");
 	const grouped = leftGroup.localeCompare(rightGroup);
 	return grouped !== 0 ? grouped : left.marketplaceId.localeCompare(right.marketplaceId);
 }

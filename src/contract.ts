@@ -11,6 +11,7 @@ import { inventoryPacingTool } from "./tools/inventoryPacing/contract.ts";
 import { listTablesTool } from "./tools/listTables/contract.ts";
 import { loadAdsTool } from "./tools/loadAds/contract.ts";
 import { loadEconomicsTool } from "./tools/loadEconomics/contract.ts";
+import { loadInventoryTool } from "./tools/loadInventory/contract.ts";
 import { loadProductsTool } from "./tools/loadProducts/contract.ts";
 import { loadRankTool } from "./tools/loadRank/contract.ts";
 import { loadSearchTermsTool } from "./tools/loadSearchTerms/contract.ts";
@@ -54,6 +55,7 @@ export const tools: readonly McpTool[] = [
 	loadSqpTool,
 	loadRankTool,
 	loadEconomicsTool,
+	loadInventoryTool,
 	loadTflInventoryTool,
 	loadAmazonFbaStockoutsTool,
 	loadProductsTool,

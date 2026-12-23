@@ -12,7 +12,8 @@ const inputSchema = {
 	properties: {
 		table: {
 			type: "string",
-			description: "Bare table name, byte-for-byte as listTables reports it (case-sensitive). Bare means there " +
+			description:
+				"Bare table name, byte-for-byte as listTables reports it (case-sensitive). Bare means there " +
 				"is no schema argument — do not add a schema qualifier and do not quote the name yourself. " +
 				`The name is used exactly as given, never trimmed or rewritten. ${SUPPORTED_TABLE_NAME_RULE}`,
 		},
@@ -29,7 +30,8 @@ export const describeTableTool = {
 	name: "describeTable",
 	feature: SQL_FEATURE,
 	access: "read" as const,
-	description: "Describe one table in this workspace's own schema: column names, data types, nullability and " +
+	description:
+		"Describe one table in this workspace's own schema: column names, data types, nullability and " +
 		"defaults, in ordinal order. Table and column comments are not returned. Takes a bare table name — " +
 		"there is no schema argument, so it can only describe the caller's own schema. Use listTables to find the " +
 		"name and pass it back unchanged; every name listTables reports is accepted here. " +

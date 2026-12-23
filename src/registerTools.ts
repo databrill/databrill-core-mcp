@@ -127,14 +127,12 @@ export interface RegisterToolsOptions {
 }
 
 /** Add a required `wsid` enum property to a tool's input schema (non-destructively). */
-function withWsid(
-	inputSchema: Record<string, unknown>,
-	wsids: string[],
-): Record<string, unknown> {
+function withWsid(inputSchema: Record<string, unknown>, wsids: string[]): Record<string, unknown> {
 	const rawProperties = inputSchema["properties"];
-	const properties: Record<string, unknown> = typeof rawProperties === "object" && rawProperties !== null
-		? Object.fromEntries(Object.entries(rawProperties))
-		: {};
+	const properties: Record<string, unknown> =
+		typeof rawProperties === "object" && rawProperties !== null
+			? Object.fromEntries(Object.entries(rawProperties))
+			: {};
 	properties["wsid"] = {
 		type: "string",
 		enum: wsids,
@@ -205,13 +203,15 @@ export function registerTools(
 		server.setRequestHandler(ListToolsRequestSchema, () =>
 			Result.getOrThrowWith(
 				tryOrOperationError(() => {
-					const listed = tools.filter((tool) => isVisible(tool, config, options)).map((tool) => ({
-						name: tool.name,
-						description: tool.description,
-						inputSchema: config
-							? withWsid(tool.inputSchema, eligibleWsids(tool, config))
-							: tool.inputSchema,
-					}));
+					const listed = tools
+						.filter((tool) => isVisible(tool, config, options))
+						.map((tool) => ({
+							name: tool.name,
+							description: tool.description,
+							inputSchema: config
+								? withWsid(tool.inputSchema, eligibleWsids(tool, config))
+								: tool.inputSchema,
+						}));
 					if (options.submitFeedback) {
 						listed.push(feedbackTool(options.submitFeedback.maxMessageLength));
 					}
@@ -229,7 +229,8 @@ export function registerTools(
 					return { tools: listed };
 				}),
 				(error) => error,
-			));
+			),
+		);
 
 		server.setRequestHandler(
 			CallToolRequestSchema,
@@ -251,7 +252,9 @@ export function registerTools(
 					return yield* Effect.gen(function* () {
 						const raw = args["message"];
 						if (
-							typeof raw !== "string" || raw.trim().length === 0 || raw.trim().length > maxMessageLength
+							typeof raw !== "string" ||
+							raw.trim().length === 0 ||
+							raw.trim().length > maxMessageLength
 						) {
 							return yield* Effect.fail(
 								new Error(`Feedback must contain 1–${maxMessageLength} characters after trimming`),
@@ -260,12 +263,14 @@ export function registerTools(
 						const result = yield* submit(raw.trim());
 						const text = yield* Effect.fromResult(encodeToolResult(result));
 						return { content: [{ type: "text" as const, text }] };
-					}).pipe(Effect.catch((err) =>
-						Effect.succeed({
-							content: [{ type: "text" as const, text: `Error: ${err.message}` }],
-							isError: true,
-						})
-					));
+					}).pipe(
+						Effect.catch((err) =>
+							Effect.succeed({
+								content: [{ type: "text" as const, text: `Error: ${err.message}` }],
+								isError: true,
+							}),
+						),
+					);
 				}
 
 				const tool = tools.find((t) => t.name === req.params.name);
@@ -275,17 +280,19 @@ export function registerTools(
 				return yield* Effect.gen(function* () {
 					const access = tool.access ?? "read";
 					const resolve = yield* Effect.fromResult(tryOrOperationError(() => getSql(args, access)));
-					const sql = yield* (Result.isResult(resolve) ? Effect.fromResult(resolve) : resolve);
+					const sql = yield* Result.isResult(resolve) ? Effect.fromResult(resolve) : resolve;
 					const hooks = yield* Effect.fromResult(tryOrOperationError(() => options.getHooks?.(args, access)));
 					const result = yield* tool.run(args, sql, hooks);
 					const text = yield* Effect.fromResult(encodeToolResult(result));
 					return { content: [{ type: "text" as const, text }] };
-				}).pipe(Effect.catch((err) =>
-					Effect.succeed({
-						content: [{ type: "text" as const, text: `Error: ${err.message}` }],
-						isError: true,
-					})
-				));
+				}).pipe(
+					Effect.catch((err) =>
+						Effect.succeed({
+							content: [{ type: "text" as const, text: `Error: ${err.message}` }],
+							isError: true,
+						}),
+					),
+				);
 			});
 		}
 	});

@@ -23,16 +23,16 @@ function renderStoreText(d: StoreDiagnosis): string[] {
 	const lines: string[] = [];
 	const head = d.isDrop ? "DROP" : d.deltaPct != null && d.deltaPct > 0.1 ? "up" : "flat";
 	lines.push(
-		`■ ${d.store} — sales/day ${
-			pct(d.deltaPct)
-		} (${head}); ${d.recentWindow.dateFirst}→${d.recentWindow.dateLast} vs ${d.baselineWindow.dateFirst}→${d.baselineWindow.dateLast}`,
+		`■ ${d.store} — sales/day ${pct(
+			d.deltaPct,
+		)} (${head}); ${d.recentWindow.dateFirst}→${d.recentWindow.dateLast} vs ${d.baselineWindow.dateFirst}→${d.baselineWindow.dateLast}`,
 	);
 	lines.push(
-		`  baseline ${
-			d.baselineWindow.salesPerDay.toLocaleString("en-US", { maximumFractionDigits: 0 })
-		}/day → recent ${
-			d.recentWindow.salesPerDay.toLocaleString("en-US", { maximumFractionDigits: 0 })
-		}/day (${d.currency})`,
+		`  baseline ${d.baselineWindow.salesPerDay.toLocaleString("en-US", {
+			maximumFractionDigits: 0,
+		})}/day → recent ${d.recentWindow.salesPerDay.toLocaleString("en-US", {
+			maximumFractionDigits: 0,
+		})}/day (${d.currency})`,
 	);
 	lines.push("  Ranked causes (funnel decomposition):");
 	for (const c of d.causes) lines.push(`    • ${causeLine(c)}`);
@@ -73,9 +73,9 @@ export function render(rows: StoreDiagnosis[], format: OutputFormat): Result.Res
 					`## ${d.store} — ${pct(d.deltaPct)} sales/day ${d.isDrop ? "📉" : ""}`,
 					"",
 					`Recent ${d.recentWindow.dateFirst}→${d.recentWindow.dateLast} vs baseline ${d.baselineWindow.dateFirst}→${d.baselineWindow.dateLast}. ` +
-						`Sales/day ${d.baselineWindow.salesPerDay.toFixed(0)} → ${
-							d.recentWindow.salesPerDay.toFixed(0)
-						} ${d.currency}.`,
+						`Sales/day ${d.baselineWindow.salesPerDay.toFixed(0)} → ${d.recentWindow.salesPerDay.toFixed(
+							0,
+						)} ${d.currency}.`,
 					"",
 					"**Ranked causes (funnel decomposition):**",
 					"",

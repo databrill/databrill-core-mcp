@@ -1,0 +1,12 @@
+{
+	"useTabs": true,
+	"tabWidth": 4,
+	"printWidth": 120,
+	"semi": true,
+	"singleQuote": false,
+	"quoteProps": "preserve",
+	"proseWrap": "preserve",
+	"embeddedLanguageFormatting": "off",
+	"sortPackageJson": false,
+	"ignorePatterns": ["**/*.md", "tmp/"]
+}

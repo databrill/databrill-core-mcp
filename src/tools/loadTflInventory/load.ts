@@ -28,7 +28,10 @@ function optionalTokens(value: string | undefined): readonly string[] | null {
 	if (value === undefined) {
 		return null;
 	}
-	const tokens = value.split(",").map((token) => token.trim()).filter((token) => token !== "");
+	const tokens = value
+		.split(",")
+		.map((token) => token.trim())
+		.filter((token) => token !== "");
 	return tokens.length > 0 ? tokens : null;
 }
 
@@ -120,13 +123,14 @@ export function loadTflInventory(
 		const maxAvailable = yield* Effect.fromResult(parseMaxAvailable(params.maxAvailable));
 		const limit = yield* Effect.fromResult(parseLimit(params.limit));
 
-		const presentRows = yield* tryPromiseOrOperationError(() =>
-			sql<Array<{ readonly tableName: string }>>`
+		const presentRows = yield* tryPromiseOrOperationError(
+			() =>
+				sql<Array<{ readonly tableName: string }>>`
 		SELECT "table_name" AS "tableName"
 		FROM "information_schema"."tables"
 		WHERE "table_schema" = ANY(current_schemas(false))
 			AND "table_name" IN ${sql([...REQUIRED_TABLES])}
-	`
+	`,
 		).pipe(Effect.uninterruptible);
 		const present = new Set(presentRows.map((row) => row.tableName));
 		const missingTables = REQUIRED_TABLES.filter((table) => !present.has(table));
@@ -149,36 +153,44 @@ export function loadTflInventory(
 					// two parameters are also what keeps the statement off postgres.js's
 					// SIMPLE protocol when the caller passes no filters at all.
 					.where((eb) => ksql<SqlBool>`(${asOf}::DATE IS NULL OR ${eb.ref("localdate")} <= ${asOf}::DATE)`)
-					.groupBy("connectorId"))
+					.groupBy("connectorId"),
+			)
 			.with("skuMap", (qb) =>
 				qb
 					.selectFrom("tfl_products_v1__SkuProduct")
 					.select((eb) => [
 						"connectorId",
 						"productId",
-						eb.fn.agg("jsonb_agg", [
-							eb.fn("jsonb_build_object", [
-								ksql.lit("sku"),
-								eb.ref("sku"),
-								ksql.lit("qtyMultiplier"),
-								eb.ref("qtyMultiplier"),
-							]),
-						]).orderBy("sku").as("skus"),
+						eb.fn
+							.agg("jsonb_agg", [
+								eb.fn("jsonb_build_object", [
+									ksql.lit("sku"),
+									eb.ref("sku"),
+									ksql.lit("qtyMultiplier"),
+									eb.ref("qtyMultiplier"),
+								]),
+							])
+							.orderBy("sku")
+							.as("skus"),
 					])
-					.groupBy(["connectorId", "productId"]))
+					.groupBy(["connectorId", "productId"]),
+			)
 			.selectFrom("tfl_products_v1__WarehouseInventory as warehouse")
 			.innerJoin("selectedSnapshot", (join) =>
 				join
 					.onRef("selectedSnapshot.connectorId", "=", "warehouse.connectorId")
-					.onRef("selectedSnapshot.snapshotDate", "=", "warehouse.localdate"))
+					.onRef("selectedSnapshot.snapshotDate", "=", "warehouse.localdate"),
+			)
 			.leftJoin("tfl_products_v1__Inventory as product", (join) =>
 				join
 					.onRef("product.connectorId", "=", "warehouse.connectorId")
-					.onRef("product.productId", "=", "warehouse.productId"))
+					.onRef("product.productId", "=", "warehouse.productId"),
+			)
 			.leftJoin("skuMap", (join) =>
 				join
 					.onRef("skuMap.connectorId", "=", "warehouse.connectorId")
-					.onRef("skuMap.productId", "=", "warehouse.productId"))
+					.onRef("skuMap.productId", "=", "warehouse.productId"),
+			)
 			.select((eb) => [
 				eb.cast<string>(eb.ref("warehouse.localdate"), "text").as("snapshotDate"),
 				"warehouse.connectorId",
@@ -215,10 +227,10 @@ export function loadTflInventory(
 									ksql<string>`LOWER(${eb3.ref("filterSku.sku")})`,
 									"=",
 									eb3.fn.any(ksql.val(lowered)),
-								)
+								),
 							),
 					),
-				])
+				]),
 			);
 		}
 		if (warehouses !== null) {
@@ -231,54 +243,56 @@ export function loadTflInventory(
 						"=",
 						eb.fn.any(ksql.val(lowered)),
 					),
-				])
+				]),
 			);
 		}
 		if (maxAvailable !== null) {
 			query = query.where("warehouse.available", "<=", maxAvailable);
 		}
 
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				query
-					.orderBy("warehouse.available", "asc")
-					.orderBy("product.productName", (ob) => ob.asc().nullsLast())
-					.orderBy("warehouse.warehouseName", (ob) => ob.asc().nullsLast())
-					// `limit + 1` is the truncation probe `isTruncated` below reads. Not `limit`.
-					.limit(limit + 1)
-					.compile(),
+		const rows = yield* runCompiled(sql, () =>
+			query
+				.orderBy("warehouse.available", "asc")
+				.orderBy("product.productName", (ob) => ob.asc().nullsLast())
+				.orderBy("warehouse.warehouseName", (ob) => ob.asc().nullsLast())
+				// `limit + 1` is the truncation probe `isTruncated` below reads. Not `limit`.
+				.limit(limit + 1)
+				.compile(),
 		);
 
 		const isTruncated = rows.length > limit;
-		const data: TflInventoryRow[] = yield* Effect.fromResult(Result.all(
-			rows.slice(0, limit).map((row) =>
-				Result.gen(function* () {
-					return {
-						snapshotDate: row.snapshotDate,
-						connectorId: row.connectorId,
-						warehouseId: Number(row.warehouseId),
-						warehouseName: row.warehouseName,
-						productId: Number(row.productId),
-						productName: row.productName,
-						quantity: Number(row.quantity),
-						allocated: Number(row.allocated),
-						available: Number(row.available),
-						skus: yield* parseSkus(row.skus),
-					};
-				})
+		const data: TflInventoryRow[] = yield* Effect.fromResult(
+			Result.all(
+				rows.slice(0, limit).map((row) =>
+					Result.gen(function* () {
+						return {
+							snapshotDate: row.snapshotDate,
+							connectorId: row.connectorId,
+							warehouseId: Number(row.warehouseId),
+							warehouseName: row.warehouseName,
+							productId: Number(row.productId),
+							productName: row.productName,
+							quantity: Number(row.quantity),
+							allocated: Number(row.allocated),
+							available: Number(row.available),
+							skus: yield* parseSkus(row.skus),
+						};
+					}),
+				),
 			),
-		));
+		);
 
-		const snapshotDates = [...new Map(
-			data.map((row) => [row.connectorId, { connectorId: row.connectorId, snapshotDate: row.snapshotDate }]),
-		).values()].sort((left, right) => left.connectorId.localeCompare(right.connectorId));
+		const snapshotDates = [
+			...new Map(
+				data.map((row) => [row.connectorId, { connectorId: row.connectorId, snapshotDate: row.snapshotDate }]),
+			).values(),
+		].sort((left, right) => left.connectorId.localeCompare(right.connectorId));
 		const dates = snapshotDates.map((snapshot) => snapshot.snapshotDate);
 		return {
 			meta: {
 				source: "The Fulfillment Lab",
 				requestedAsOf: asOf,
-				dateDataLatest: dates.length === 0 ? null : dates.toSorted().at(-1) ?? null,
+				dateDataLatest: dates.length === 0 ? null : (dates.toSorted().at(-1) ?? null),
 				snapshotDates,
 				rowCount: data.length,
 				limit,

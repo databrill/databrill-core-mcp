@@ -14,7 +14,8 @@ export const listTablesTool = {
 	name: "listTables",
 	feature: SQL_FEATURE,
 	access: "read" as const,
-	description: "List the tables and views in this workspace's own database schema, with their object type. " +
+	description:
+		"List the tables and views in this workspace's own database schema, with their object type. " +
 		"Start here before writing a query with executeSql, then use describeTable for column details. " +
 		"Every name listed can be passed to describeTable exactly as reported. " +
 		`Only names this MCP supports are listed. ${SUPPORTED_TABLE_NAME_RULE} ` +

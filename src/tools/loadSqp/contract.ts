@@ -40,7 +40,8 @@ const inputSchema = {
 			minimum: 1,
 			maximum: MAX_KEYWORD_LIMIT,
 			default: DEFAULT_KEYWORD_LIMIT,
-			description: `Top-N search queries by market impressions: a whole number from 1 to ${MAX_KEYWORD_LIMIT}, ` +
+			description:
+				`Top-N search queries by market impressions: a whole number from 1 to ${MAX_KEYWORD_LIMIT}, ` +
 				`default ${DEFAULT_KEYWORD_LIMIT}. A value outside that range is rejected rather than clamped.`,
 		},
 	},

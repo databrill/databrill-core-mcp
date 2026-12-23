@@ -3,9 +3,10 @@
   "specifiers": {
     "npm:@effect/platform-node-shared@4.1.7": "4.1.7_effect@4.1.7",
     "npm:@effect/platform-node@4.1.7": "4.1.7_effect@4.1.7_redis@6.4.0",
-    "npm:@jsr/databrill__core-pg-kysely@~0.1.31": "0.1.31",
+    "npm:@jsr/databrill__core-pg-kysely@~0.1.32": "0.1.32",
     "npm:@modelcontextprotocol/sdk@^1.32.2": "1.32.2_zod@4.6.7",
     "npm:@types/luxon@^3.7.6": "3.7.6",
+    "npm:@types/node@24.2.0": "24.2.0",
     "npm:dotenv@^18.0.10": "18.0.10",
     "npm:effect@4.1.7": "4.1.7",
     "npm:kysely@~0.29.9": "0.29.9",
@@ -38,14 +39,14 @@
         "hono"
       ]
     },
-    "@jsr/databrill__core-pg-kysely@0.1.31": {
-      "integrity": "sha512-W/BLusvXmc/l+MsggAHU+XE1XYcFWnz9jiwIe7aRcbI9lNNDuDtjyxlJKEplEIf4UQ5eK12PZxlQKmTmT9KyJg==",
+    "@jsr/databrill__core-pg-kysely@0.1.32": {
+      "integrity": "sha512-CBOXExNA/JI5XxiNhmtkWIFkZFipa8EWFWyoZn4N5ChHtFudVKmatX0J7BqZipEBlDiPIdMjEGUfHiekr6DTHg==",
       "dependencies": [
         "effect",
         "kysely",
         "pg"
       ],
-      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.31.tgz"
+      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.32.tgz"
     },
     "@modelcontextprotocol/sdk@1.32.2_zod@4.6.7": {
       "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
@@ -99,8 +100,8 @@
     "@types/luxon@3.7.6": {
       "integrity": "sha512-6KSjliQAXK8ZLgFQO4B7iE4Rpf/B3rItzCFuXezBY/XIAGxOdLd7vRNK9/StRPwiS/yJsVbB7HKpW46B8tcEuQ=="
     },
-    "@types/node@26.6.11": {
-      "integrity": "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==",
+    "@types/node@24.2.0": {
+      "integrity": "sha512-3xyG3pMCq3oYCNg7/ZP+E1ooTaGB4cG8JWRsqqOYQdbWNY4zbaV0Ennrd7stjiJEFZCaybcIgpTjJWHRfBSIDw==",
       "dependencies": [
         "undici-types"
       ]
@@ -684,8 +685,8 @@
         "mime-types"
       ]
     },
-    "undici-types@8.9.0": {
-      "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
+    "undici-types@7.10.0": {
+      "integrity": "sha512-t5Fy/nfn+14LuOc2KNYg75vZqClpAiqscVvMygNnlsHBFpSXdJaYtXMcdNLpl/Qvc3P2cB3s6lOV51nqsFq4ag=="
     },
     "undici@8.14.1": {
       "integrity": "sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ=="
@@ -727,9 +728,10 @@
       "dependencies": [
         "npm:@effect/platform-node-shared@4.1.7",
         "npm:@effect/platform-node@4.1.7",
-        "npm:@jsr/databrill__core-pg-kysely@~0.1.31",
+        "npm:@jsr/databrill__core-pg-kysely@~0.1.32",
         "npm:@modelcontextprotocol/sdk@^1.32.2",
         "npm:@types/luxon@^3.7.6",
+        "npm:@types/node@24.2.0",
         "npm:dotenv@^18.0.10",
         "npm:effect@4.1.7",
         "npm:kysely@~0.29.9",

@@ -19,7 +19,8 @@ const inputSchema = {
 		},
 		when: {
 			type: "string",
-			description: "ISO 8601 interval or duration. Both ends are inclusive. A bare duration ends at the latest " +
+			description:
+				"ISO 8601 interval or duration. Both ends are inclusive. A bare duration ends at the latest " +
 				"date with advertising data, not the latest rank date; pass an explicit interval to choose the end. " +
 				"Required.",
 		},

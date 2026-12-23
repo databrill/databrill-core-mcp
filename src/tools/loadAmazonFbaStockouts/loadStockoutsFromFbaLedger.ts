@@ -43,7 +43,7 @@
  */
 import type { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect } from "effect";
-import { type RawBuilder, sql as ksql } from "kysely";
+import { sql as ksql, type RawBuilder } from "kysely";
 import { DateTime } from "luxon";
 import type { Sql } from "postgres";
 import { canonicalCountryCode } from "../../amazonConstants.ts";
@@ -185,7 +185,8 @@ SELECT
    WHERE h."merchantId" = ${merchantId})::text AS "newestSummaryDate",
   (SELECT max(h."date") FROM "amzfact_fnsku_ledger_history" AS h
    WHERE h."merchantId" = ${merchantId} AND h."date" < ${ledgerDateFirst}::date)::text AS "lastSummaryDateBeforeDateFirst"
-`.compile(db));
+`.compile(db),
+		);
 		const newestSummaryDate = edgeRows[0]?.newestSummaryDate ?? null;
 		if (newestSummaryDate === null) {
 			for (const store of stores) {
@@ -200,7 +201,7 @@ SELECT
 		// L2: the days with a summary report, one (merchantId, date) index probe per day.
 		const reportedDays = readsSummary
 			? (yield* runCompiled(input.sql, () =>
-				ksql<{ readonly date: string }>`
+					ksql<{ readonly date: string }>`
 SELECT d::date::text AS "date"
 FROM generate_series(${ledgerDateFirst}::date::timestamp, ${summaryDateLast}::date::timestamp, interval '1 day') AS d
 WHERE EXISTS (
@@ -208,18 +209,21 @@ WHERE EXISTS (
   WHERE h."merchantId" = ${merchantId} AND h."date" = d::date
 )
 ORDER BY 1
-`.compile(db))).map((row) => row.date)
+`.compile(db),
+				)).map((row) => row.date)
 			: [];
 		const reportedDaySet = new Set(reportedDays);
 		for (const store of stores) {
-			const storeSummaryDateLast = store.ledgerDateLast < newestSummaryDate
-				? store.ledgerDateLast
-				: newestSummaryDate;
+			const storeSummaryDateLast =
+				store.ledgerDateLast < newestSummaryDate ? store.ledgerDateLast : newestSummaryDate;
 			storeLedgerMeta.set(store.marketplaceId, {
 				ledgerSummaryDateLast: newestSummaryDate,
-				ledgerDaysWithoutReport: ledgerDateFirst <= storeSummaryDateLast
-					? listIsoDates(ledgerDateFirst, storeSummaryDateLast).filter((date) => !reportedDaySet.has(date))
-					: [],
+				ledgerDaysWithoutReport:
+					ledgerDateFirst <= storeSummaryDateLast
+						? listIsoDates(ledgerDateFirst, storeSummaryDateLast).filter(
+								(date) => !reportedDaySet.has(date),
+							)
+						: [],
 			});
 		}
 
@@ -249,16 +253,17 @@ SELECT k."fulfillmentCenter", ${inventoryPoolKeyOf(ksql.ref("c.countryCode"))} A
 FROM "centers" AS k
 LEFT JOIN "amazon_fulfillment_center" AS c ON c."fulfillmentCenter" = k."fulfillmentCenter"
 ORDER BY 1
-`.compile(db));
-		const probedCentersWithoutCountry = centerRows.filter((row) => row.inventoryPoolKey === null).map((row) =>
-			row.fulfillmentCenter
+`.compile(db),
 		);
+		const probedCentersWithoutCountry = centerRows
+			.filter((row) => row.inventoryPoolKey === null)
+			.map((row) => row.fulfillmentCenter);
 		// Per inventory pool the stores count and the merchant has centers in: those centers, read up to its last day.
 		const inventoryPoolReads: LedgerInventoryPoolRead[] = [];
 		for (const inventoryPoolKey of new Set(stores.map((store) => calcInventoryPoolKey(store.countryCode)))) {
-			const centers = centerRows.filter((row) => row.inventoryPoolKey === inventoryPoolKey).map((row) =>
-				row.fulfillmentCenter
-			);
+			const centers = centerRows
+				.filter((row) => row.inventoryPoolKey === inventoryPoolKey)
+				.map((row) => row.fulfillmentCenter);
 			const inventoryPoolDateLast = stores
 				.filter((store) => calcInventoryPoolKey(store.countryCode) === inventoryPoolKey)
 				.map((store) => (store.ledgerDateLast < summaryDateLast ? store.ledgerDateLast : summaryDateLast))
@@ -282,10 +287,13 @@ ORDER BY 1
 				inventoryPoolReads,
 				centersWithoutCountry: probedCentersWithoutCountry,
 				fnskus: input.fnskus,
-			}).compile(db));
-		const centersWithoutCountry = statusRows.flatMap((row) =>
-			row.rowKind === "CENTER" && row.fulfillmentCenter !== null ? [row.fulfillmentCenter] : []
-		).sort();
+			}).compile(db),
+		);
+		const centersWithoutCountry = statusRows
+			.flatMap((row) =>
+				row.rowKind === "CENTER" && row.fulfillmentCenter !== null ? [row.fulfillmentCenter] : [],
+			)
+			.sort();
 
 		const runsByPair = new Map<string, LedgerRun[]>();
 		const firstSeenByPair = new Map<string, string>();
@@ -380,7 +388,9 @@ function calcLedgerEpisodes(input: {
 	const episodes: LedgerEpisodeDates[] = [];
 	const firstRun = runs[0];
 	if (
-		input.hasPreviousRecordedDay && input.hasRowBeforeDateFirst && input.isSeen &&
+		input.hasPreviousRecordedDay &&
+		input.hasRowBeforeDateFirst &&
+		input.isSeen &&
 		(firstRun === undefined || firstRun.fromPos !== 1)
 	) {
 		episodes.push({
@@ -429,10 +439,11 @@ function buildLedgerStatusQuery(input: {
 	const dateLast = input.inventoryPoolReads.map((read) => read.dateLast).reduce((a, b) => (a > b ? a : b));
 	const inventoryPoolFilter = ksql.join(
 		[
-			...input.inventoryPoolReads.map((read) =>
-				ksql`(h."fulfillmentCenter" = ANY(${
-					ksql.val(read.centers)
-				}::text[]) AND h."date" <= ${read.dateLast}::date)`
+			...input.inventoryPoolReads.map(
+				(read) =>
+					ksql`(h."fulfillmentCenter" = ANY(${ksql.val(
+						read.centers,
+					)}::text[]) AND h."date" <= ${read.dateLast}::date)`,
 			),
 			// Rows of centers with no country: they reach "located" with no inventory pool key and only name the center.
 			...(input.centersWithoutCountry.length === 0
@@ -441,7 +452,8 @@ function buildLedgerStatusQuery(input: {
 		],
 		ksql` OR `,
 	);
-	const blocks: RawBuilder<unknown>[] = [ksql`
+	const blocks: RawBuilder<unknown>[] = [
+		ksql`
 "summaryRows" AS (
   SELECT h."fulfillmentCenter", h."fnsku", h."date", h."endingWarehouseBalance"
   FROM "amzfact_fnsku_ledger_history" AS h
@@ -450,7 +462,8 @@ function buildLedgerStatusQuery(input: {
     AND h."disposition" = 'SELLABLE'
     AND (${inventoryPoolFilter})
     ${input.fnskus === null ? ksql`` : ksql`AND h."fnsku" = ANY(${ksql.val(input.fnskus)}::text[])`}
-)`];
+)`,
+	];
 	const sources: RawBuilder<unknown>[] = [ksql`SELECT * FROM "summaryRows"`];
 	// The keys with a ledger row dated before the range.
 	const priorSources: RawBuilder<unknown>[] = [];
@@ -478,11 +491,17 @@ function buildLedgerStatusQuery(input: {
 		sources.push(ksql`SELECT * FROM "edgeRows"`);
 		priorSources.push(ksql`SELECT ep."fulfillmentCenter", ep."fnsku" FROM "edgeProbe" AS ep`);
 	}
-	const priorBlock = priorSources.length === 0 ? ksql`` : ksql`,
+	const priorBlock =
+		priorSources.length === 0
+			? ksql``
+			: ksql`,
 "priorKeys" AS (
   ${ksql.join(priorSources, ksql` UNION `)}
 )`;
-	const priorSelect = priorSources.length === 0 ? ksql`` : ksql`
+	const priorSelect =
+		priorSources.length === 0
+			? ksql``
+			: ksql`
 UNION ALL
 SELECT DISTINCT 'PRIOR'::text, p."fnsku", ${inventoryPoolKeyOf(ksql.ref("c.countryCode"))},
        NULL::int, NULL::int, NULL::text, NULL::text

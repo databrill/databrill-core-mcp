@@ -183,7 +183,7 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 					eb.refTuple("merchantId", "marketplaceId"),
 					"in",
 					stores.map((s) => eb.tuple(s.merchantId, s.marketplaceId)),
-				)
+				),
 			)
 			.where("dateFirst", ">=", isoDateParam(range.dateFirst))
 			.where("dateFirst", "<=", isoDateParam(range.dateLast))
@@ -195,28 +195,26 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 			perQuery = perQuery.where(productSelectionPredicate(asins, ksql.ref("asin"), ksql.ref("marketplaceId")));
 		}
 
-		const periodRows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.with("per_query", () => perQuery)
-					.selectFrom("per_query")
-					.select((eb) => [
-						"marketplaceId",
-						eb.cast<string>(eb.ref("dateFirst"), "text").as("period"),
-						eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
-						eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
-						eb.fn.sum<string>("ourClicks").as("ourClicks"),
-						eb.fn.sum<string>("marketClicks").as("marketClicks"),
-						eb.fn.sum<string>("ourCartAdds").as("ourCartAdds"),
-						eb.fn.sum<string>("marketCartAdds").as("marketCartAdds"),
-						eb.fn.sum<string>("ourPurchases").as("ourPurchases"),
-						eb.fn.sum<string>("marketPurchases").as("marketPurchases"),
-					])
-					.groupBy(["marketplaceId", "dateFirst"])
-					.orderBy("dateFirst")
-					.orderBy("marketplaceId")
-					.compile(),
+		const periodRows = yield* runCompiled(sql, () =>
+			db
+				.with("per_query", () => perQuery)
+				.selectFrom("per_query")
+				.select((eb) => [
+					"marketplaceId",
+					eb.cast<string>(eb.ref("dateFirst"), "text").as("period"),
+					eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
+					eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
+					eb.fn.sum<string>("ourClicks").as("ourClicks"),
+					eb.fn.sum<string>("marketClicks").as("marketClicks"),
+					eb.fn.sum<string>("ourCartAdds").as("ourCartAdds"),
+					eb.fn.sum<string>("marketCartAdds").as("marketCartAdds"),
+					eb.fn.sum<string>("ourPurchases").as("ourPurchases"),
+					eb.fn.sum<string>("marketPurchases").as("marketPurchases"),
+				])
+				.groupBy(["marketplaceId", "dateFirst"])
+				.orderBy("dateFirst")
+				.orderBy("marketplaceId")
+				.compile(),
 		);
 
 		const periods: SqpPeriodRow[] = periodRows.map((r) => ({
@@ -226,27 +224,25 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 			...sqpCounts(r),
 		}));
 
-		const keywordRows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.with("per_query", () => perQuery)
-					.selectFrom("per_query")
-					.select((eb) => [
-						eb.ref("searchQuery").as("q"),
-						eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
-						eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
-						eb.fn.sum<string>("ourClicks").as("ourClicks"),
-						eb.fn.sum<string>("marketClicks").as("marketClicks"),
-						eb.fn.sum<string>("ourCartAdds").as("ourCartAdds"),
-						eb.fn.sum<string>("marketCartAdds").as("marketCartAdds"),
-						eb.fn.sum<string>("ourPurchases").as("ourPurchases"),
-						eb.fn.sum<string>("marketPurchases").as("marketPurchases"),
-					])
-					.groupBy("searchQuery")
-					.orderBy("marketImpressions", (ob) => ob.desc())
-					.limit(keywordLimit)
-					.compile(),
+		const keywordRows = yield* runCompiled(sql, () =>
+			db
+				.with("per_query", () => perQuery)
+				.selectFrom("per_query")
+				.select((eb) => [
+					eb.ref("searchQuery").as("q"),
+					eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
+					eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
+					eb.fn.sum<string>("ourClicks").as("ourClicks"),
+					eb.fn.sum<string>("marketClicks").as("marketClicks"),
+					eb.fn.sum<string>("ourCartAdds").as("ourCartAdds"),
+					eb.fn.sum<string>("marketCartAdds").as("marketCartAdds"),
+					eb.fn.sum<string>("ourPurchases").as("ourPurchases"),
+					eb.fn.sum<string>("marketPurchases").as("marketPurchases"),
+				])
+				.groupBy("searchQuery")
+				.orderBy("marketImpressions", (ob) => ob.desc())
+				.limit(keywordLimit)
+				.compile(),
 		);
 
 		const keywords: SqpKeywordRow[] = keywordRows.map((r) => ({ q: r.q, ...sqpCounts(r) }));

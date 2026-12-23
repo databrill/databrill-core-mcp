@@ -19,6 +19,7 @@ import { sql as ksql } from "kysely";
 import { DateTime } from "luxon";
 import type { Sql } from "postgres";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
+import { currentDateTime } from "../../currentDateTime.ts";
 import { makeCompositeKey } from "../../makeCompositeKey.ts";
 import { resolveWhenDateInterval } from "../../resolveWhenDateInterval.ts";
 import { runCompiled } from "../../runCompiled.ts";
@@ -53,7 +54,8 @@ const MAX_LIMIT = 1000;
 
 const SOURCE = "Amazon FBA inventory history; Amazon FBA inventory ledger";
 
-const CRITERION = "From FBA inventory history: a CLOSED_OUT episode starts on the first day fulfillable closes at " +
+const CRITERION =
+	"From FBA inventory history: a CLOSED_OUT episode starts on the first day fulfillable closes at " +
 	"zero after a day closing in stock, and ends on the first later day closing in stock. A day whose whole-day " +
 	"low is zero but which closed in stock, after a day closing in stock, is a one-day INTRADAY_DIP; a " +
 	"back-in-stock day belongs to its episode and is not also a dip. Future supply never decides a stockout. " +
@@ -61,36 +63,37 @@ const CRITERION = "From FBA inventory history: a CLOSED_OUT episode starts on th
 	"episode is a run of recorded days on which no fulfillment center of the store's center countries holds a " +
 	"SELLABLE ending balance above zero, after a day on which one did.";
 
-const GRAIN = "One row per merchant, marketplace, FNSKU and episode. asin and sellerSkus label the FNSKU; an " +
+const GRAIN =
+	"One row per merchant, marketplace, FNSKU and episode. asin and sellerSkus label the FNSKU; an " +
 	"FNSKU with several seller SKUs is one row. A ledger episode belongs to a store when the store lists the " +
 	"FNSKU in amzfact_fnsku_fbaInventory_latest, or lists no FNSKU there at all.";
 
 const NOTES: readonly string[] = [
 	"FBA inventory history has a row only on a day the FNSKU's inventory changed; a missing day means unchanged " +
-	"or not polled, which nothing distinguishes.",
+		"or not polled, which nothing distinguishes.",
 	"An FNSKU whose inventory did not change in the range has no history row there and no episode; a ledger " +
-	"FNSKU with no SELLABLE row in its range likewise has no episode.",
+		"FNSKU with no SELLABLE row in its range likewise has no episode.",
 	"NULL quantities in the history are not reported and are read as 0.",
 	"Ledger episodes are a lower bound: units reserved for orders, transfers or center processing count in the " +
-	"ledger balance, so a stockout with reserved units is not visible there, and no ledger episode does not mean " +
-	"in stock.",
+		"ledger balance, so a stockout with reserved units is not visible there, and no ledger episode does not mean " +
+		"in stock.",
 	"A day with no ledger row at all for the merchant is a missing summary report: not recorded and never out; " +
-	"an episode whose days on both sides of it are out spans it. Such days are listed per store in " +
-	"ledgerDaysWithoutReport.",
+		"an episode whose days on both sides of it are out spans it. Such days are listed per store in " +
+		"ledgerDaysWithoutReport.",
 	"The ledger is read up to ledgerSummaryDateLast, the merchant's newest summary day; a store's ledger days " +
-	"after it are in neither source. For a store with no FBA inventory history, a ledger episode still out was out " +
-	"on that day.",
+		"after it are in neither source. For a store with no FBA inventory history, a ledger episode still out was out " +
+		"on that day.",
 	"ledgerCenterCountryCodes lists the countries whose centers count for a store: the Pan-European FBA " +
-	"countries pooled for a pan-European marketplace, GB on its own, and every other marketplace's own country. " +
-	"ledgerCentersWithoutCountry names the centers of the merchant's ledger with no country in " +
-	"amazon_fulfillment_center, or missing from it, that have rows on the ledger days read; they count in none.",
+		"countries pooled for a pan-European marketplace, GB on its own, and every other marketplace's own country. " +
+		"ledgerCentersWithoutCountry names the centers of the merchant's ledger with no country in " +
+		"amazon_fulfillment_center, or missing from it, that have rows on the ledger days read; they count in none.",
 	"An episode already out where its source starts being read has a null stockoutDate; outOnOrBefore is a day " +
-	"on which it was already out.",
+		"on which it was already out.",
 	"An episode with no backInStockDate is reported as still out only when the range reaches the store's today; " +
-	"daysOut is null unless the start is known and either the end is known or the episode is still out.",
+		"daysOut is null unless the start is known and either the end is known or the episode is still out.",
 	"historyStartsBeforeDateFirst is true when the store has FBA inventory history before dateFirst; otherwise " +
-	"historyStartsAt is its first history day in the range, or null when it has none up to dateLast, and the " +
-	"days before it come from the ledger.",
+		"historyStartsAt is its first history day in the range, or null when it has none up to dateLast, and the " +
+		"days before it come from the ledger.",
 	"asin and sellerSkus are current mappings.",
 ];
 
@@ -115,8 +118,11 @@ export function parseStores(value: string): Result.Result<string, Error> {
 	return Result.succeed(value);
 }
 
-function parseProductTokens(value: string | undefined): readonly string[] {
-	return (value ?? "").split(",").map((token) => token.trim()).filter((token) => token !== "");
+export function parseProductTokens(value: string | undefined): readonly string[] {
+	return (value ?? "")
+		.split(",")
+		.map((token) => token.trim())
+		.filter((token) => token !== "");
 }
 
 interface StoreToday {
@@ -126,23 +132,24 @@ interface StoreToday {
 
 export function calcStoreTodays(
 	stores: Array.NonEmptyReadonlyArray<ResolvedStore>,
+	now: DateTime,
 ): Result.Result<Array.NonEmptyReadonlyArray<StoreToday>, Error> {
 	return Result.gen(function* () {
 		const [first, ...rest] = stores;
-		const out: Array.NonEmptyArray<StoreToday> = [yield* calcStoreToday(first)];
+		const out: Array.NonEmptyArray<StoreToday> = [yield* calcStoreToday(first, now)];
 		for (const store of rest) {
-			out.push(yield* calcStoreToday(store));
+			out.push(yield* calcStoreToday(store, now));
 		}
 		return out;
 	});
 }
 
-function calcStoreToday(store: ResolvedStore): Result.Result<StoreToday, Error> {
+function calcStoreToday(store: ResolvedStore, now: DateTime): Result.Result<StoreToday, Error> {
 	const timeZone = marketplaceIdToMarketplaceInfo[store.marketplaceId]?.timeZone;
 	if (timeZone === undefined) {
 		return Result.fail(new Error(`No time zone is known for marketplace ${store.marketplaceId}`));
 	}
-	const today = DateTime.now().setZone(timeZone).toISODate();
+	const today = now.setZone(timeZone).toISODate();
 	if (today === null) {
 		return Result.fail(new Error(`Could not compute today in ${timeZone}`));
 	}
@@ -193,14 +200,12 @@ function compareEpisodes(a: AmazonFbaStockoutEpisode, b: AmazonFbaStockoutEpisod
 	if (startA !== startB) {
 		return startA > startB ? -1 : 1;
 	}
-	for (
-		const [x, y] of [
-			[a.merchantId, b.merchantId],
-			[a.marketplaceId, b.marketplaceId],
-			[a.fnsku, b.fnsku],
-			[a.episodeType, b.episodeType],
-		] as const
-	) {
+	for (const [x, y] of [
+		[a.merchantId, b.merchantId],
+		[a.marketplaceId, b.marketplaceId],
+		[a.fnsku, b.fnsku],
+		[a.episodeType, b.episodeType],
+	] as const) {
 		if (x !== y) {
 			return x < y ? -1 : 1;
 		}
@@ -310,8 +315,11 @@ export function loadAmazonFbaStockouts(
 		const tokens = parseProductTokens(params.products);
 
 		const resolvedStores = yield* resolveStores(storesSpec, sql);
-		const storeTodays = yield* Effect.fromResult(calcStoreTodays(resolvedStores));
-		const dateLastAllowed = Array.max(Array.map(storeTodays, (entry) => entry.today), Order.String);
+		const storeTodays = yield* Effect.fromResult(calcStoreTodays(resolvedStores, yield* currentDateTime));
+		const dateLastAllowed = Array.max(
+			Array.map(storeTodays, (entry) => entry.today),
+			Order.String,
+		);
 		const { dateFirst, dateLast } = yield* Effect.fromResult(
 			resolveWhenDateInterval({ when: params.when ?? DEFAULT_WHEN, dateLast: dateLastAllowed }),
 		);
@@ -358,7 +366,8 @@ export function loadAmazonFbaStockouts(
 SELECT DISTINCT i."fnsku" FROM "amzfact_sku_identity" AS i
 WHERE i."merchantId" = ${store.merchantId} AND i."fnsku" IS NOT NULL
  AND (i."sku" = ANY(${ksql.val([...tokens])}::text[]) OR i."asin" = ANY(${ksql.val([...asins])}::text[]))
-`.compile(db));
+`.compile(db),
+				);
 				byStore.set(
 					makeCompositeKey(store.merchantId, store.marketplaceId),
 					[...new Set([...tokens, ...identityRows.map((row) => row.fnsku)])].sort(),
@@ -392,7 +401,8 @@ SELECT
     SELECT 1 FROM "amzfact_fnsku_fbaInventory_latest" AS l
     WHERE l."merchantId" = ${store.merchantId} AND l."marketplaceId" = ${store.marketplaceId}
   ) AS "hasInventoryLatest"
-`.compile(db));
+`.compile(db),
+			);
 			const probe = probeRows[0];
 			const historyStartsBeforeDateFirst = probe?.historyStartsBeforeDateFirst ?? false;
 			const historyStartsAt = historyStartsBeforeDateFirst ? null : (probe?.firstHistoryDateInRange ?? null);
@@ -448,13 +458,16 @@ SELECT
 		const ledgerMetaByStore = new Map<string, AmazonFbaLedgerStoreMeta>();
 		const centersWithoutCountry = new Set<string>();
 		for (const merchantId of merchantIds) {
-			const fnskus = scopedFnskus === null ? null : [
-				...new Set(
-					resolvedStores.filter((store) => store.merchantId === merchantId).flatMap((store) =>
-						fnskusOf(store) ?? []
-					),
-				),
-			];
+			const fnskus =
+				scopedFnskus === null
+					? null
+					: [
+							...new Set(
+								resolvedStores
+									.filter((store) => store.merchantId === merchantId)
+									.flatMap((store) => fnskusOf(store) ?? []),
+							),
+						];
 			const ledgerStores: AmazonFbaLedgerStoreRange[] = [];
 			for (const state of storeStates) {
 				if (state.store.merchantId !== merchantId || state.ledgerDateLast === null) {
@@ -493,8 +506,8 @@ SELECT
 		for (const state of storeStates) {
 			const storeKey = makeCompositeKey(state.store.merchantId, state.store.marketplaceId);
 			const selectedFnskus = fnskusOf(state.store);
-			const ledgerDraftsAll = (ledgerDraftsByStore.get(storeKey) ?? []).filter((draft) =>
-				selectedFnskus === null || selectedFnskus.includes(draft.fnsku)
+			const ledgerDraftsAll = (ledgerDraftsByStore.get(storeKey) ?? []).filter(
+				(draft) => selectedFnskus === null || selectedFnskus.includes(draft.fnsku),
 			);
 			// M1: a ledger episode belongs to the store when _latest lists the FNSKU for it, or lists none.
 			let ledgerDrafts = ledgerDraftsAll;
@@ -509,7 +522,8 @@ WHERE EXISTS (
   WHERE l."merchantId" = ${state.store.merchantId} AND l."marketplaceId" = ${state.store.marketplaceId}
     AND l."fnsku" = k."fnsku"
 )
-`.compile(db));
+`.compile(db),
+				);
 				const listed = new Set(listedRows.map((row) => row.fnsku));
 				ledgerDrafts = ledgerDraftsAll.filter((draft) => listed.has(draft.fnsku));
 			}
@@ -533,30 +547,25 @@ WHERE EXISTS (
 		const sellerSkusByKey = new Map<string, readonly string[]>();
 		if (page.length > 0) {
 			const asinRows = yield* runCompiled(sql, () =>
-				ksql<
-					{
-						readonly merchantId: string;
-						readonly marketplaceId: string;
-						readonly fnsku: string;
-						readonly asin: string | null;
-					}
-				>`
+				ksql<{
+					readonly merchantId: string;
+					readonly marketplaceId: string;
+					readonly fnsku: string;
+					readonly asin: string | null;
+				}>`
 SELECT k."merchantId", k."marketplaceId", k."fnsku", l."asin"
-FROM unnest(${ksql.val(page.map((e) => e.merchantId))}::text[], ${
-					ksql.val(page.map((e) => e.marketplaceId))
-				}::text[], ${ksql.val(page.map((e) => e.fnsku))}::text[]) AS k("merchantId", "marketplaceId", "fnsku")
+FROM unnest(${ksql.val(page.map((e) => e.merchantId))}::text[], ${ksql.val(
+					page.map((e) => e.marketplaceId),
+				)}::text[], ${ksql.val(page.map((e) => e.fnsku))}::text[]) AS k("merchantId", "marketplaceId", "fnsku")
 JOIN "amzfact_fnsku_fbaInventory_latest" AS l
   ON l."merchantId" = k."merchantId" AND l."marketplaceId" = k."marketplaceId" AND l."fnsku" = k."fnsku"
-`.compile(db));
+`.compile(db),
+			);
 			for (const row of asinRows) {
 				asinByKey.set(makeCompositeKey(row.merchantId, row.marketplaceId, row.fnsku), row.asin);
 			}
-			const skuRows = yield* runCompiled(
-				sql,
-				() =>
-					ksql<
-						{ readonly merchantId: string; readonly fnsku: string; readonly sellerSkus: readonly string[] }
-					>`
+			const skuRows = yield* runCompiled(sql, () =>
+				ksql<{ readonly merchantId: string; readonly fnsku: string; readonly sellerSkus: readonly string[] }>`
 SELECT i."merchantId", i."fnsku", array_agg(i."sku" ORDER BY i."sku") AS "sellerSkus"
 FROM "amzfact_sku_identity" AS i
 WHERE i."merchantId" = ANY(${ksql.val([...new Set(page.map((e) => e.merchantId))])}::text[])
@@ -589,9 +598,8 @@ GROUP BY i."merchantId", i."fnsku"
 				ledgerDateLast: state.ledgerDateLast,
 				ledgerSummaryDateLast: ledgerMeta?.ledgerSummaryDateLast ?? null,
 				ledgerDaysWithoutReport: ledgerMeta?.ledgerDaysWithoutReport ?? [],
-				ledgerCenterCountryCodes: state.ledgerDateLast === null
-					? []
-					: calcLedgerCenterCountryCodes(state.store.countryCode),
+				ledgerCenterCountryCodes:
+					state.ledgerDateLast === null ? [] : calcLedgerCenterCountryCodes(state.store.countryCode),
 			};
 		});
 

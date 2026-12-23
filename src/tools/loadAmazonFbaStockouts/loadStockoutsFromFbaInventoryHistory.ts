@@ -72,9 +72,8 @@ export function loadStockoutsFromFbaInventoryHistory(input: {
 > {
 	return Effect.gen(function* () {
 		const { merchantId, marketplaceId, dateFirst, dateLast } = input;
-		const fnskuFilter = input.fnskus === null
-			? ksql``
-			: ksql`AND h."fnsku" = ANY(${ksql.val(input.fnskus)}::text[])`;
+		const fnskuFilter =
+			input.fnskus === null ? ksql`` : ksql`AND h."fnsku" = ANY(${ksql.val(input.fnskus)}::text[])`;
 		// No history before dateFirst means no edge row: the probes are left out, the edge an empty relation.
 		const edgeBlock = input.historyStartsBeforeDateFirst
 			? ksql`
@@ -145,7 +144,8 @@ SELECT f."fnsku", f."date"::text AS "date", f."edgeDate"::text AS "edgeDate",
 FROM "flagged" AS f
 WHERE f."rowKind" IS NOT NULL
 ORDER BY f."fnsku", f."date"
-`.compile(input.db));
+`.compile(input.db),
+		);
 
 		const drafts: AmazonFbaStockoutEpisodeDraft[] = [];
 		const firstRowsInStock: AmazonFbaStockoutFirstHistoryRowInStock[] = [];

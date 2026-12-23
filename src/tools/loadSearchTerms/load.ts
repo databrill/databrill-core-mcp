@@ -55,7 +55,8 @@ const NULL_TEXT = ksql<string | null>`NULL::text`;
 const TERM_WHITESPACE =
 	" \t\n\v\f\r\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
-const COVERAGE = "Named reported terms only, including terms with spend and zero purchases. Each Sponsored Brands " +
+const COVERAGE =
+	"Named reported terms only, including terms with spend and zero purchases. Each Sponsored Brands " +
 	"report key counts once: its per-ASIN rows when it has any, else its aggregate row, assigned to the first ASIN of " +
 	`its ad's creative. Rows without a known ASIN have asin ${UNRESOLVED_ASIN} and match no products filter. ` +
 	"Impressions are incomplete and formats without reported terms are absent. Purchases, units and sales are source " +
@@ -68,18 +69,15 @@ function parseGroupBy(text: string): Result.Result<readonly SearchTermGroupBy[],
 	const requested = text.split(",").map((value) => value.trim());
 	const unknown = requested.find((value) => !SEARCH_TERM_GROUP_BY.some((dimension) => dimension === value));
 	if (unknown !== undefined) {
-		return Result.fail(
-			new Error(`Unknown groupBy value '${unknown}'. Valid: ${SEARCH_TERM_GROUP_BY.join(", ")}`),
-		);
+		return Result.fail(new Error(`Unknown groupBy value '${unknown}'. Valid: ${SEARCH_TERM_GROUP_BY.join(", ")}`));
 	}
 	return Result.succeed(SEARCH_TERM_GROUP_BY.filter((dimension) => requested.includes(dimension)));
 }
 
 function validateRange(range: DateInterval): Result.Result<DateInterval, RangeError> {
-	const days = Duration.toDays(DateTime.distance(
-		DateTime.makeUnsafe(range.dateFirst),
-		DateTime.makeUnsafe(range.dateLast),
-	)) + 1;
+	const days =
+		Duration.toDays(DateTime.distance(DateTime.makeUnsafe(range.dateFirst), DateTime.makeUnsafe(range.dateLast))) +
+		1;
 	if (days > MAX_SEARCH_TERM_DAYS) {
 		return Result.fail(new RangeError(`when must cover at most ${MAX_SEARCH_TERM_DAYS} inclusive dates`));
 	}
@@ -93,40 +91,48 @@ function loadStoreFreshness(tx: CanonicalQueryRunner, stores: readonly ResolvedS
 			// The report's primary key begins with merchant, marketplace and date. One backward
 			// index lookup per pair finds freshness without aggregating its whole history.
 			const rows = yield* runCompiled(tx, () =>
-				db.selectFrom(REPORT)
+				db
+					.selectFrom(REPORT)
 					.select((eb) => eb.cast<string>("date", "text").as("dateDataLatest"))
 					.where("merchantId", "=", store.merchantId)
 					.where("marketplaceId", "=", store.marketplaceId)
 					.orderBy("date", "desc")
 					.limit(1)
-					.compile());
+					.compile(),
+			);
 			return {
 				merchantId: store.merchantId,
 				marketplaceId: store.marketplaceId,
 				dateDataLatest: rows[0]?.dateDataLatest ?? null,
 			};
-		}));
+		}),
+	);
 }
 
-function loadPage(tx: CanonicalQueryRunner, options: {
-	readonly stores: readonly ResolvedStore[];
-	readonly range: DateInterval;
-	readonly params: LoadSearchTermsParams;
-	readonly groupBy: readonly SearchTermGroupBy[];
-	readonly products: ProductSelection | null;
-	readonly rowLimit: number;
-	readonly offset: number;
-}) {
+function loadPage(
+	tx: CanonicalQueryRunner,
+	options: {
+		readonly stores: readonly ResolvedStore[];
+		readonly range: DateInterval;
+		readonly params: LoadSearchTermsParams;
+		readonly groupBy: readonly SearchTermGroupBy[];
+		readonly products: ProductSelection | null;
+		readonly rowLimit: number;
+		readonly offset: number;
+	},
+) {
 	return Effect.gen(function* () {
 		const { stores, range, params, groupBy, products, rowLimit, offset } = options;
 		const db = createCanonicalQueryBuilder();
 		const familyTable = groupBy.includes("family") && (yield* probeFamilyTable(db, tx));
-		const country = yield* Effect.fromResult(caseOverRef(
-			"r.marketplaceId",
-			distinctMarketplaces(stores),
-			(store) => store.marketplaceId,
-			(store) => store.countryCode,
-		));
+		const country = yield* Effect.fromResult(
+			caseOverRef(
+				"r.marketplaceId",
+				distinctMarketplaces(stores),
+				(store) => store.marketplaceId,
+				(store) => store.countryCode,
+			),
+		);
 		const resolvedAsin = resolvedAsinExpr();
 		// One line per counted source row. Every join is on a unique key, so none multiplies or drops rows
 		// and every groupBy sums the same ones. An ad ID is unique only within its merchant and marketplace.
@@ -136,19 +142,15 @@ function loadPage(tx: CanonicalQueryRunner, options: {
 				join
 					.onRef("r.adId", "=", "sb_lookup.adId")
 					.onRef("r.merchantId", "=", "sb_lookup.merchantId")
-					.onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"))
-			.$if(
-				familyTable,
-				(qb) =>
-					qb.leftJoin("brand_config_amazon_asin as fam", (join) => join.on("fam.asin", "=", resolvedAsin)),
+					.onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"),
 			)
-			.$if(
-				groupBy.includes("parentAsin"),
-				(qb) =>
-					qb.leftJoin(
-						catalogRows().as("cat"),
-						(join) => join.on("cat.asin", "=", resolvedAsin).on("cat.country", "=", country),
-					),
+			.$if(familyTable, (qb) =>
+				qb.leftJoin("brand_config_amazon_asin as fam", (join) => join.on("fam.asin", "=", resolvedAsin)),
+			)
+			.$if(groupBy.includes("parentAsin"), (qb) =>
+				qb.leftJoin(catalogRows().as("cat"), (join) =>
+					join.on("cat.asin", "=", resolvedAsin).on("cat.country", "=", country),
+				),
 			)
 			.select([
 				"r.merchantId",
@@ -177,18 +179,20 @@ function loadPage(tx: CanonicalQueryRunner, options: {
 					eb.refTuple("r.merchantId", "r.marketplaceId"),
 					"in",
 					stores.map((store) => eb.tuple(store.merchantId, store.marketplaceId)),
-				)
+				),
 			)
 			.where("r.date", ">=", isoDateParam(range.dateFirst))
 			.where("r.date", "<=", isoDateParam(range.dateLast))
 			.where((eb) => eb(eb.fn<string>("btrim", [eb.ref("r.searchTerm"), eb.val(TERM_WHITESPACE)]), "!=", ""))
 			// Each Sponsored Brands key once; see kyselySbAggregateHasPerAsinTwin.ts.
 			.where((eb) =>
-				eb.not(eb.and([
-					eb("r.adProduct", "=", SPONSORED_BRANDS),
-					eb("r.advertisedProductId", "=", ""),
-					eb.exists(kyselySbAggregateHasPerAsinTwin_SAP(db, "r")),
-				]))
+				eb.not(
+					eb.and([
+						eb("r.adProduct", "=", SPONSORED_BRANDS),
+						eb("r.advertisedProductId", "=", ""),
+						eb.exists(kyselySbAggregateHasPerAsinTwin_SAP(db, "r")),
+					]),
+				),
 			);
 		for (const field of ["campaignId", "adGroupId", "searchTerm", "adProduct"] as const) {
 			const value = params[field];
@@ -203,7 +207,8 @@ function loadPage(tx: CanonicalQueryRunner, options: {
 		const groupColumns = [...ROW_COLUMNS, ...groupBy.flatMap((dimension) => COLUMNS_BY_GROUP[dimension])];
 		// Money is summed as numeric: a double precision sum depends on the order of its additions, so groups
 		// with equal spend could differ in the last digit and change places between pages.
-		let query = db.selectFrom(counted.as("counted"))
+		let query = db
+			.selectFrom(counted.as("counted"))
 			.select(groupColumns)
 			.select((eb) => [
 				eb.cast<number>(eb.fn.sum("impressions"), "double precision").as("impressions"),
@@ -223,7 +228,12 @@ function loadPage(tx: CanonicalQueryRunner, options: {
 		for (const column of groupColumns) {
 			query = query.orderBy(ksql`${ksql.ref(column)} COLLATE "C" ASC`);
 		}
-		return yield* runCompiled(tx, () => query.limit(rowLimit + 1).offset(offset).compile());
+		return yield* runCompiled(tx, () =>
+			query
+				.limit(rowLimit + 1)
+				.offset(offset)
+				.compile(),
+		);
 	});
 }
 
@@ -268,15 +278,15 @@ export function loadSearchTerms(
 					}
 					range = trailing.success;
 				}
-				const products = params.products === undefined
-					? null
-					: yield* resolveProductsForStores(params.products, tx, stores);
+				const products =
+					params.products === undefined ? null : yield* resolveProductsForStores(params.products, tx, stores);
 				if (products?.size === 0) {
 					return Result.fail(new Error("products resolved to zero ASINs"));
 				}
-				const rows = range === null
-					? []
-					: yield* loadPage(tx, { stores, range, params, groupBy, products, rowLimit, offset });
+				const rows =
+					range === null
+						? []
+						: yield* loadPage(tx, { stores, range, params, groupBy, products, rowLimit, offset });
 				const data = rows.slice(0, rowLimit).map(({ budgetCurrency, ...row }) => ({
 					...row,
 					currency: budgetCurrency === "" ? null : budgetCurrency,
@@ -302,7 +312,8 @@ export function loadSearchTerms(
 					data,
 				};
 				return Result.succeed(result);
-			})).pipe(Effect.mapError((error) => error.cause instanceof StoreSpecError ? error.cause : error));
+			}),
+		).pipe(Effect.mapError((error) => (error.cause instanceof StoreSpecError ? error.cause : error)));
 		return yield* Effect.fromResult(loaded);
 	});
 }

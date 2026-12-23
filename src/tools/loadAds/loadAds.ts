@@ -14,8 +14,8 @@ import {
 	type Expression,
 	expressionBuilder,
 	type ExpressionWrapper,
-	type RawBuilder,
 	sql as ksql,
+	type RawBuilder,
 } from "kysely";
 import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import type { DateInterval } from "../../DateInterval.ts";
@@ -63,10 +63,10 @@ export const VALID_GROUP_BY = [
 	"merchant",
 	"marketplaceId",
 ] as const;
-export type GroupByDim = typeof VALID_GROUP_BY[number];
+export type GroupByDim = (typeof VALID_GROUP_BY)[number];
 
 export const VALID_TIME_UNITS = ["DAY", "WEEK", "MONTH", "QUARTER", "YEAR"] as const;
-export type TimeUnit = typeof VALID_TIME_UNITS[number];
+export type TimeUnit = (typeof VALID_TIME_UNITS)[number];
 
 export const UNRESOLVED_ASIN = "B0000000000";
 
@@ -171,10 +171,7 @@ function distinctMerchants(stores: readonly ResolvedStore[]): ResolvedStore[] {
  * @param sql - The tenant connection, queried only for a duration alone.
  * @returns The interval. A duration alone ends on the latest day with ad data, and fails when there is none.
  */
-export function resolveWhen(
-	whenStr: string,
-	sql: postgres.Sql,
-): Effect.Effect<DateInterval, Error> {
+export function resolveWhen(whenStr: string, sql: postgres.Sql): Effect.Effect<DateInterval, Error> {
 	return Effect.gen(function* () {
 		const request = yield* Effect.fromResult(parseWhenIntervalOrDuration(whenStr));
 		if (request.kind === "explicit") {
@@ -185,15 +182,13 @@ export function resolveWhen(
 		// consumers such as loadTraffic parse the same request and provide their own
 		// definitive end date instead of calling this advertising fallback.
 		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay")
-					.select((eb) => eb.cast<string>("date", "text").as("dateLast"))
-					.orderBy("date", "desc")
-					.limit(1)
-					.compile(),
+		const rows = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay")
+				.select((eb) => eb.cast<string>("date", "text").as("dateLast"))
+				.orderBy("date", "desc")
+				.limit(1)
+				.compile(),
 		);
 		const latestDay = rows[0];
 		if (latestDay === undefined) {
@@ -218,9 +213,8 @@ export function resolveWhen(
  * connection's `search_path`, the same question the queries themselves ask.
  */
 export function probeFamilyTable(db: CanonicalDb, sql: CanonicalQueryRunner): Effect.Effect<boolean, Error> {
-	return Effect.map(
-		probeRelations(db, sql, ["brand_config_amazon_asin"]),
-		(present) => present.has("brand_config_amazon_asin"),
+	return Effect.map(probeRelations(db, sql, ["brand_config_amazon_asin"]), (present) =>
+		present.has("brand_config_amazon_asin"),
 	);
 }
 
@@ -305,8 +299,9 @@ function timeUnitSelectExprs(tu: TimeUnit): AliasedExpression<string, string>[] 
 		case "QUARTER":
 			return [
 				ksql<string>`to_char(${dateTrunc("quarter")}, 'YYYY-MM-DD')`.as("dateFirst"),
-				ksql<string>`to_char(${dateTrunc("quarter")} + INTERVAL '3 months' - INTERVAL '1 day', 'YYYY-MM-DD')`
-					.as("dateLast"),
+				ksql<string>`to_char(${dateTrunc("quarter")} + INTERVAL '3 months' - INTERVAL '1 day', 'YYYY-MM-DD')`.as(
+					"dateLast",
+				),
 			];
 		case "YEAR":
 			return [
@@ -353,9 +348,9 @@ const TIME_UNIT_OUTPUT_COLS = ["dateFirst", "dateLast"];
  * source constant and stays a literal, exactly as it was.
  */
 export function resolvedAsinExpr(): RawBuilder<string> {
-	return ksql<string>`COALESCE(NULLIF(${ksql.ref("r.advertisedProductId")}, ${ksql.lit("")}), ${
-		ksql.ref("sb_lookup.first_asin")
-	}, ${ksql.lit(UNRESOLVED_ASIN)})`;
+	return ksql<string>`COALESCE(NULLIF(${ksql.ref("r.advertisedProductId")}, ${ksql.lit("")}), ${ksql.ref(
+		"sb_lookup.first_asin",
+	)}, ${ksql.lit(UNRESOLVED_ASIN)})`;
 }
 
 // Same for product01 (halo-in uses convertedProductId as the asin)
@@ -495,7 +490,10 @@ export function caseOverRef(
 		// `resolveStores` fails rather than returning an empty list, so this is
 		// unreachable; the string-built version emitted `CASE  END`, a syntax error.
 		if (!first) return yield* fail("No stores resolved");
-		let expr = xb.case().when(ksql.ref<string>(ref), "=", match(first)).then(textVal(label(first)));
+		let expr = xb
+			.case()
+			.when(ksql.ref<string>(ref), "=", match(first))
+			.then(textVal(label(first)));
 		for (const row of rows.slice(1)) {
 			expr = expr.when(ksql.ref<string>(ref), "=", match(row)).then(textVal(label(row)));
 		}
@@ -553,22 +551,30 @@ function buildDimExprs(
 					// The same nested CASE object is used in two THEN branches; expression
 					// objects are immutable AST wrappers, so sharing one is safe and each
 					// position compiles its own placeholder numbering.
-					const sbOrSbv = xb.case()
+					const sbOrSbv = xb
+						.case()
 						.when(xb(ksql.ref<string>("ad.adType"), "in", ["VIDEO", "BRAND_VIDEO"]))
 						.then(textVal("SBV"))
 						.else(textVal("SB"))
 						.end();
 					selectExprs.push(
-						xb.case()
-							.when(ksql.ref<string>("camp.adProduct"), "=", "SPONSORED_PRODUCTS").then(textVal("SP"))
-							.when(ksql.ref<string>("camp.adProduct"), "=", "SPONSORED_DISPLAY").then(textVal("SD"))
+						xb
+							.case()
+							.when(ksql.ref<string>("camp.adProduct"), "=", "SPONSORED_PRODUCTS")
+							.then(textVal("SP"))
+							.when(ksql.ref<string>("camp.adProduct"), "=", "SPONSORED_DISPLAY")
+							.then(textVal("SD"))
 							.when(ksql.ref<string>("camp.adProduct"), "in", [
 								"SPONSORED_BRANDS",
 								"SPONSORED_BRANDS_VIDEO",
-							]).then(sbOrSbv)
-							.when(ksql.ref<string>("r.adProduct"), "=", "Sponsored Products").then(textVal("SP"))
-							.when(ksql.ref<string>("r.adProduct"), "=", "Sponsored Display").then(textVal("SD"))
-							.when(ksql.ref<string>("r.adProduct"), "=", "Sponsored Brands").then(sbOrSbv)
+							])
+							.then(sbOrSbv)
+							.when(ksql.ref<string>("r.adProduct"), "=", "Sponsored Products")
+							.then(textVal("SP"))
+							.when(ksql.ref<string>("r.adProduct"), "=", "Sponsored Display")
+							.then(textVal("SD"))
+							.when(ksql.ref<string>("r.adProduct"), "=", "Sponsored Brands")
+							.then(sbOrSbv)
 							.else(xb.fn.coalesce(ksql.ref<string>("camp.adProduct"), ksql.ref<string>("r.adProduct")))
 							.end()
 							.as("adType"),
@@ -706,19 +712,22 @@ export function sbAsinLookup(db: CanonicalDb, stores: readonly ResolvedStore[]) 
 				"adId",
 				"merchantId",
 				"marketplaceId",
-				eb.fn.coalesce(
-					jsonbText(eb.ref("creative"), "products", 0, "productId"),
-					jsonbText(eb.ref("creative"), "asins", 0),
-				).as("first_asin"),
+				eb.fn
+					.coalesce(
+						jsonbText(eb.ref("creative"), "products", 0, "productId"),
+						jsonbText(eb.ref("creative"), "asins", 0),
+					)
+					.as("first_asin"),
 			])
 			.where((eb) =>
 				eb(
 					eb.refTuple("merchantId", "marketplaceId"),
 					"in",
 					stores.map((s) => eb.tuple(s.merchantId, s.marketplaceId)),
-				)
+				),
 			)
-			.where("adProduct", "in", ["SPONSORED_BRANDS", "SPONSORED_BRANDS_VIDEO"]));
+			.where("adProduct", "in", ["SPONSORED_BRANDS", "SPONSORED_BRANDS_VIDEO"]),
+	);
 }
 
 /**
@@ -741,39 +750,40 @@ function query1Base(
 	return sbAsinLookup(db, stores)
 		.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay as r")
 		.leftJoin("sb_asin_lookup as sb_lookup", (join) =>
-			join
-				.onRef("r.adId", "=", "sb_lookup.adId")
-				.onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"))
+			join.onRef("r.adId", "=", "sb_lookup.adId").onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"),
+		)
 		.$if(joins.needsCampaignJoin, (qb) =>
 			qb.leftJoin("amzadapi_exports_v1__campaign as camp", (join) =>
 				join
 					.onRef("r.campaignId", "=", "camp.campaignId")
 					.onRef("r.merchantId", "=", "camp.merchantId")
-					.onRef("r.marketplaceId", "=", "camp.marketplaceId")))
+					.onRef("r.marketplaceId", "=", "camp.marketplaceId"),
+			),
+		)
 		.$if(joins.needsAdJoin, (qb) =>
 			qb.leftJoin("amzadapi_exports_v1__ad as ad", (join) =>
 				join
 					.onRef("r.adId", "=", "ad.adId")
 					.onRef("r.merchantId", "=", "ad.merchantId")
-					.onRef("r.marketplaceId", "=", "ad.marketplaceId")))
-		.$if(
-			joins.needsFamilyJoin,
-			(qb) =>
-				qb.leftJoin("brand_config_amazon_asin as fam", (join) => join.on("fam.asin", "=", resolvedAsinExpr())),
+					.onRef("r.marketplaceId", "=", "ad.marketplaceId"),
+			),
+		)
+		.$if(joins.needsFamilyJoin, (qb) =>
+			qb.leftJoin("brand_config_amazon_asin as fam", (join) => join.on("fam.asin", "=", resolvedAsinExpr())),
 		)
 		.$if(joins.needsParentAsinJoin, (qb) =>
-			qb.leftJoin(
-				catalogRows().as("cat"),
-				(join) =>
-					join.on("cat.asin", "=", resolvedAsinExpr())
-						.on("cat.country", "=", country),
-			))
+			qb.leftJoin(catalogRows().as("cat"), (join) =>
+				join.on("cat.asin", "=", resolvedAsinExpr()).on("cat.country", "=", country),
+			),
+		)
 		.$if(joins.needsCampFiltJoin, (qb) =>
 			qb.leftJoin("amzadapi_exports_v1__campaign as camp_filt", (join) =>
 				join
 					.onRef("r.campaignId", "=", "camp_filt.campaignId")
 					.onRef("r.merchantId", "=", "camp_filt.merchantId")
-					.onRef("r.marketplaceId", "=", "camp_filt.marketplaceId")));
+					.onRef("r.marketplaceId", "=", "camp_filt.marketplaceId"),
+			),
+		);
 }
 
 function buildQuery1(
@@ -837,18 +847,20 @@ function buildQuery1(
 					eb.refTuple("r.merchantId", "r.marketplaceId"),
 					"in",
 					stores.map((s) => eb.tuple(s.merchantId, s.marketplaceId)),
-				)
+				),
 			)
 			// `range` derives from the caller's `when` (or from MAX(date)); bind both ends.
 			.where("r.date", ">=", isoDateParam(range.dateFirst))
 			.where("r.date", "<=", isoDateParam(range.dateLast))
 			// Each Sponsored Brands key once; see the note above `resolvedAsinExpr`.
 			.where((eb) =>
-				eb.not(eb.and([
-					eb("r.adProduct", "=", SPONSORED_BRANDS),
-					eb("r.advertisedProductId", "=", ""),
-					eb.exists(kyselySbAggregateHasPerAsinTwin_SAP(db, "r")),
-				]))
+				eb.not(
+					eb.and([
+						eb("r.adProduct", "=", SPONSORED_BRANDS),
+						eb("r.advertisedProductId", "=", ""),
+						eb.exists(kyselySbAggregateHasPerAsinTwin_SAP(db, "r")),
+					]),
+				),
 			);
 		if (productAsins) {
 			// ASINs come out of client tables (`brand_config_amazon_asin`, the catalog),
@@ -864,7 +876,7 @@ function buildQuery1(
 			);
 		}
 
-		return (yield* tryOrOperationError(() => query.groupBy(dedupeGroupBy(groupByCols)).compile()));
+		return yield* tryOrOperationError(() => query.groupBy(dedupeGroupBy(groupByCols)).compile());
 	});
 }
 
@@ -879,43 +891,48 @@ function query2Base(
 	joins: QueryJoins,
 	country: Expression<string | null>,
 ) {
-	return sbAsinLookup(db, stores)
-		.selectFrom("amzadapi_reports_v1__product01__byDay as r")
-		.leftJoin("sb_asin_lookup as sb_lookup", (join) =>
-			join
-				.onRef("r.adId", "=", "sb_lookup.adId")
-				.onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"))
-		.$if(joins.needsCampaignJoin, (qb) =>
-			qb.leftJoin("amzadapi_exports_v1__campaign as camp", (join) =>
-				join
-					.onRef("r.campaignId", "=", "camp.campaignId")
-					.onRef("r.merchantId", "=", "camp.merchantId")
-					.onRef("r.marketplaceId", "=", "camp.marketplaceId")))
-		.$if(joins.needsAdJoin, (qb) =>
-			qb.leftJoin("amzadapi_exports_v1__ad as ad", (join) =>
-				join
-					.onRef("r.adId", "=", "ad.adId")
-					.onRef("r.merchantId", "=", "ad.merchantId")
-					.onRef("r.marketplaceId", "=", "ad.marketplaceId")))
-		// For halo-in, family is on the converted product (the one that received halo)
-		.$if(joins.needsFamilyJoin, (qb) =>
-			qb.leftJoin(
-				"brand_config_amazon_asin as fam",
-				(join) => join.on("fam.asin", "=", resolvedAsinExprProduct01()),
-			))
-		.$if(joins.needsParentAsinJoin, (qb) =>
-			qb.leftJoin(
-				catalogRows().as("cat"),
-				(join) =>
-					join.on("cat.asin", "=", resolvedAsinExprProduct01())
-						.on("cat.country", "=", country),
-			))
-		.$if(joins.needsCampFiltJoin, (qb) =>
-			qb.leftJoin("amzadapi_exports_v1__campaign as camp_filt", (join) =>
-				join
-					.onRef("r.campaignId", "=", "camp_filt.campaignId")
-					.onRef("r.merchantId", "=", "camp_filt.merchantId")
-					.onRef("r.marketplaceId", "=", "camp_filt.marketplaceId")));
+	return (
+		sbAsinLookup(db, stores)
+			.selectFrom("amzadapi_reports_v1__product01__byDay as r")
+			.leftJoin("sb_asin_lookup as sb_lookup", (join) =>
+				join.onRef("r.adId", "=", "sb_lookup.adId").onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"),
+			)
+			.$if(joins.needsCampaignJoin, (qb) =>
+				qb.leftJoin("amzadapi_exports_v1__campaign as camp", (join) =>
+					join
+						.onRef("r.campaignId", "=", "camp.campaignId")
+						.onRef("r.merchantId", "=", "camp.merchantId")
+						.onRef("r.marketplaceId", "=", "camp.marketplaceId"),
+				),
+			)
+			.$if(joins.needsAdJoin, (qb) =>
+				qb.leftJoin("amzadapi_exports_v1__ad as ad", (join) =>
+					join
+						.onRef("r.adId", "=", "ad.adId")
+						.onRef("r.merchantId", "=", "ad.merchantId")
+						.onRef("r.marketplaceId", "=", "ad.marketplaceId"),
+				),
+			)
+			// For halo-in, family is on the converted product (the one that received halo)
+			.$if(joins.needsFamilyJoin, (qb) =>
+				qb.leftJoin("brand_config_amazon_asin as fam", (join) =>
+					join.on("fam.asin", "=", resolvedAsinExprProduct01()),
+				),
+			)
+			.$if(joins.needsParentAsinJoin, (qb) =>
+				qb.leftJoin(catalogRows().as("cat"), (join) =>
+					join.on("cat.asin", "=", resolvedAsinExprProduct01()).on("cat.country", "=", country),
+				),
+			)
+			.$if(joins.needsCampFiltJoin, (qb) =>
+				qb.leftJoin("amzadapi_exports_v1__campaign as camp_filt", (join) =>
+					join
+						.onRef("r.campaignId", "=", "camp_filt.campaignId")
+						.onRef("r.merchantId", "=", "camp_filt.merchantId")
+						.onRef("r.marketplaceId", "=", "camp_filt.marketplaceId"),
+				),
+			)
+	);
 }
 
 function buildQuery2(
@@ -979,7 +996,7 @@ function buildQuery2(
 					eb.refTuple("r.merchantId", "r.marketplaceId"),
 					"in",
 					stores.map((s) => eb.tuple(s.merchantId, s.marketplaceId)),
-				)
+				),
 			)
 			// `range` derives from the caller's `when` (or from MAX(date)); bind both ends.
 			.where("r.date", ">=", isoDateParam(range.dateFirst))
@@ -988,11 +1005,13 @@ function buildQuery2(
 			// Each Sponsored Brands key once, as in buildQuery1; product01's key is the
 			// ad, the converted product and its relevance.
 			.where((eb) =>
-				eb.not(eb.and([
-					eb("r.adProduct", "=", SPONSORED_BRANDS),
-					eb("r.advertisedProductId", "=", ""),
-					eb.exists(kyselySbAggregateHasPerAsinTwin_Product01(db, "r")),
-				]))
+				eb.not(
+					eb.and([
+						eb("r.adProduct", "=", SPONSORED_BRANDS),
+						eb("r.advertisedProductId", "=", ""),
+						eb.exists(kyselySbAggregateHasPerAsinTwin_Product01(db, "r")),
+					]),
+				),
 			);
 		if (productAsins) {
 			// ASINs come out of client tables (`brand_config_amazon_asin`, the catalog),
@@ -1008,7 +1027,7 @@ function buildQuery2(
 			);
 		}
 
-		return (yield* tryOrOperationError(() => query.groupBy(dedupeGroupBy(groupByCols)).compile()));
+		return yield* tryOrOperationError(() => query.groupBy(dedupeGroupBy(groupByCols)).compile());
 	});
 }
 
@@ -1019,7 +1038,7 @@ function buildQuery2(
 function buildMergeKey(row: Record<string, unknown>, keyCols: string[]): string {
 	// A missing halo dimension must never merge into an actual empty report value.
 	// Tag every non-null value as well, so a literal "null" remains distinct.
-	return makeCompositeKey("loadAds", ...keyCols.map((c) => row[c] == null ? "null" : `value:${String(row[c])}`));
+	return makeCompositeKey("loadAds", ...keyCols.map((c) => (row[c] == null ? "null" : `value:${String(row[c])}`)));
 }
 
 function mergeResults(
@@ -1173,10 +1192,7 @@ function mergeResults(
 // (non-key) column. Non-numeric non-key columns are taken from the first
 // occurrence — they're either constants per key (currency) or shouldn't be
 // in the row at this point. Order is preserved (first-seen).
-function collapseByKey(
-	rows: Record<string, unknown>[],
-	keyCols: string[],
-): Record<string, unknown>[] {
+function collapseByKey(rows: Record<string, unknown>[], keyCols: string[]): Record<string, unknown>[] {
 	if (rows.length === 0) return rows;
 	const keySet = new Set(keyCols);
 	const acc = new Map<string, Record<string, unknown>>();
@@ -1208,7 +1224,10 @@ function round4(n: number): number {
 }
 
 /** Orders per click, as a fraction rounded to four decimal places, or null without positive clicks. */
-export function calcAdConversionRate({ purchases, clicks }: {
+export function calcAdConversionRate({
+	purchases,
+	clicks,
+}: {
 	readonly purchases: number;
 	readonly clicks: number;
 }): number | null {
@@ -1219,10 +1238,7 @@ export function calcAdConversionRate({ purchases, clicks }: {
 // Main entry point
 // ---------------------------------------------------------------------------
 
-export function loadAds(
-	params: LoadAdsParams,
-	sql: postgres.Sql,
-): Effect.Effect<LoadAdsResult, Error> {
+export function loadAds(params: LoadAdsParams, sql: postgres.Sql): Effect.Effect<LoadAdsResult, Error> {
 	return Effect.gen(function* () {
 		// Validate required fields
 		if (!params.stores) return yield* Effect.fromResult(fail("stores is required"));
@@ -1285,53 +1301,47 @@ export function loadAds(
 		}
 
 		// Get latest data date for the resolved stores
-		const latestRow = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay")
-					.select((eb) => eb.cast<string | null>(eb.fn.max("date"), "text").as("latest"))
-					.where((eb) =>
-						eb(
-							eb.refTuple("merchantId", "marketplaceId"),
-							"in",
-							stores.map((s) => eb.tuple(s.merchantId, s.marketplaceId)),
-						)
-					)
-					.compile(),
+		const latestRow = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amzadapi_reports_v1__search_asin_placement__byDay")
+				.select((eb) => eb.cast<string | null>(eb.fn.max("date"), "text").as("latest"))
+				.where((eb) =>
+					eb(
+						eb.refTuple("merchantId", "marketplaceId"),
+						"in",
+						stores.map((s) => eb.tuple(s.merchantId, s.marketplaceId)),
+					),
+				)
+				.compile(),
 		);
 		const dateDataLatest = latestRow[0]?.latest ?? null;
 
 		// Only the family dimension reads the family table, so only then is it probed.
-		const familyTable = groupByDims.includes("family") ? (yield* probeFamilyTable(db, sql)) : false;
+		const familyTable = groupByDims.includes("family") ? yield* probeFamilyTable(db, sql) : false;
 
 		// Build and run both statements. Each compiles its own parameter list, and a
 		// non-empty list also puts them on the extended protocol, where stacked
 		// statements are rejected.
-		const [q1Rows, q2Rows] = yield* Effect.all([
-			runCompiled(
-				sql,
-				yield* Effect.fromResult(
-					buildQuery1(db, stores, range, groupByDims, timeUnit, productAsins, filter, familyTable),
+		const [q1Rows, q2Rows] = yield* Effect.all(
+			[
+				runCompiled(
+					sql,
+					yield* Effect.fromResult(
+						buildQuery1(db, stores, range, groupByDims, timeUnit, productAsins, filter, familyTable),
+					),
 				),
-			),
-			runCompiled(
-				sql,
-				yield* Effect.fromResult(
-					buildQuery2(db, stores, range, groupByDims, timeUnit, productAsins, filter, familyTable),
+				runCompiled(
+					sql,
+					yield* Effect.fromResult(
+						buildQuery2(db, stores, range, groupByDims, timeUnit, productAsins, filter, familyTable),
+					),
 				),
-			),
-		], { concurrency: 2 });
+			],
+			{ concurrency: 2 },
+		);
 
 		// Merge results
-		const data = mergeResults(
-			q1Rows,
-			q2Rows,
-			groupByDims,
-			timeUnit,
-			derived,
-			nested,
-		);
+		const data = mergeResults(q1Rows, q2Rows, groupByDims, timeUnit, derived, nested);
 
 		return {
 			meta: {

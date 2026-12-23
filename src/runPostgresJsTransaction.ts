@@ -43,62 +43,69 @@ export function runPostgresJsTransaction<A, E, R>(
 				const stopCallback = new AbortController();
 				const callbackSignal = AbortSignal.any([signal, stopCallback.signal]);
 				// Promise.resolve captures a synchronous sql.begin invocation throw as well.
-				const finished = Promise.resolve().then(() =>
-					sql.begin(mode, (tx) => {
-						const callback = Effect.runPromiseExitWith(context)(
-							Effect.interruptible(
-								Effect.flatMap(
-									Effect.fromResult(tryOrOperationError(() => body(tx))),
-									(effect) => effect,
+				const finished = Promise.resolve()
+					.then(() =>
+						sql.begin(mode, (tx) => {
+							const callback = Effect.runPromiseExitWith(context)(
+								Effect.interruptible(
+									Effect.flatMap(
+										Effect.fromResult(tryOrOperationError(() => body(tx))),
+										(effect) => effect,
+									),
 								),
-							),
-							{ signal: callbackSignal },
-						).then((result) => {
-							callbackSettled = true;
-							if (Exit.isFailure(result)) {
-								callbackFailure = result.cause;
-								callbackRejection = causeToRejection(result.cause);
-								throw callbackRejection;
+								{ signal: callbackSignal },
+							).then((result) => {
+								callbackSettled = true;
+								if (Exit.isFailure(result)) {
+									callbackFailure = result.cause;
+									callbackRejection = causeToRejection(result.cause);
+									throw callbackRejection;
+								}
+								// Box the value so postgres.js's UnwrapPromiseArray type preserves A.
+								return { value: exitValue(result) };
+							});
+							// Observe rejection immediately, independently of the driver's Promise race.
+							callbackFinished = callback.then(
+								() => {},
+								() => {},
+							);
+							return callback;
+						}),
+					)
+					.then(
+						(boxed) => {
+							resume(Effect.succeed(boxed.value));
+						},
+						async (error: unknown) => {
+							const driverFailedFirst = callbackFinished !== undefined && !callbackSettled;
+							if (driverFailedFirst) {
+								stopCallback.abort();
 							}
-							// Box the value so postgres.js's UnwrapPromiseArray type preserves A.
-							return { value: exitValue(result) };
-						});
-						// Observe rejection immediately, independently of the driver's Promise race.
-						callbackFinished = callback.then(() => {}, () => {});
-						return callback;
-					})
-				).then(
-					(boxed) => {
-						resume(Effect.succeed(boxed.value));
-					},
-					async (error: unknown) => {
-						const driverFailedFirst = callbackFinished !== undefined && !callbackSettled;
-						if (driverFailedFirst) {
-							stopCallback.abort();
-						}
-						// Undefined means begin failed before invoking the callback: nothing to await.
-						await callbackFinished;
-						if (error !== callbackRejection) {
-							driverFailure = toError(error);
-						}
-						resume(
-							driverFailedFirst
-								? Effect.failCause(combineCauses(
-									Cause.fail(toError(error)),
-									callbackFailure === undefined
-										? Cause.empty
-										: causeWithoutInterrupts(callbackFailure),
-								))
-								: callbackFailure === undefined
-								? Effect.fail(toError(error))
-								: Effect.failCause(
-									error === callbackRejection
-										? callbackFailure
-										: combineCauses(callbackFailure, Cause.fail(toError(error))),
-								),
-						);
-					},
-				);
+							// Undefined means begin failed before invoking the callback: nothing to await.
+							await callbackFinished;
+							if (error !== callbackRejection) {
+								driverFailure = toError(error);
+							}
+							resume(
+								driverFailedFirst
+									? Effect.failCause(
+											combineCauses(
+												Cause.fail(toError(error)),
+												callbackFailure === undefined
+													? Cause.empty
+													: causeWithoutInterrupts(callbackFailure),
+											),
+										)
+									: callbackFailure === undefined
+										? Effect.fail(toError(error))
+										: Effect.failCause(
+												error === callbackRejection
+													? callbackFailure
+													: combineCauses(callbackFailure, Cause.fail(toError(error))),
+											),
+							);
+						},
+					);
 				// postgres.js has no AbortSignal API here. Interrupt the owned callback through
 				// the signal, then wait for postgres.js to finish ROLLBACK before release.
 				return Effect.andThen(
@@ -120,6 +127,6 @@ export function runPostgresJsTransaction<A, E, R>(
 				return yield* Effect.failCause(cause);
 			}
 			return yield* result;
-		})
+		}),
 	);
 }

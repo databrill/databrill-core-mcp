@@ -26,11 +26,12 @@
  */
 import { catalogRows as catalogSelection } from "../../catalogRows.ts";
 import { Effect } from "effect";
+import { currentDateTime } from "../../currentDateTime.ts";
 import { isMissingRelationOrColumn } from "../../effectErrors.ts";
 import type postgres from "postgres";
 import { DateTime } from "luxon";
 import { createCanonicalQueryBuilder, MISSING_FAMILY } from "@jsr/databrill__core-pg-kysely/canonical";
-import { type ExpressionBuilder, type Kysely, sql as ksql } from "kysely";
+import { type ExpressionBuilder, sql as ksql, type Kysely } from "kysely";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
 import { jsonbInt, jsonbText } from "../../sqlJson.ts";
@@ -77,6 +78,7 @@ export function loadLowInventory(
 		// per-store value is a bind parameter), and it is where a future
 		// `.withSchema(workspaceSchema)` would attach.
 		const db = createCanonicalQueryBuilder();
+		const now = yield* currentDateTime;
 
 		for (const store of stores) {
 			const marketplaceId = store.marketplaceId;
@@ -85,20 +87,20 @@ export function loadLowInventory(
 			if (!mpInfo) continue;
 			const site = mpInfo.countryCode.toUpperCase();
 			const tz = mpInfo.timeZone;
-			const yesterday = DateTime.now().setZone(tz).minus({ days: 1 }).toISODate()!;
+			const yesterday = now.setZone(tz).minus({ days: 1 }).toISODate()!;
 			const day28start = DateTime.fromISO(yesterday).minus({ days: 27 }).toISODate()!;
 			const day7start = DateTime.fromISO(yesterday).minus({ days: 6 }).toISODate()!;
-			const velocityStart = DateTime.fromISO(yesterday).minus({ days: velocityDays - 1 }).toISODate()!;
+			const velocityStart = DateTime.fromISO(yesterday)
+				.minus({ days: velocityDays - 1 })
+				.toISODate()!;
 
-			const [stMaxRow] = yield* runCompiled(
-				sql,
-				() =>
-					db
-						.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
-						.select((eb) => eb.cast<string | null>(eb.fn.max("date"), "text").as("maxDate"))
-						.where("marketplaceId", "=", marketplaceId)
-						.where("merchantId", "=", merchantId)
-						.compile(),
+			const [stMaxRow] = yield* runCompiled(sql, () =>
+				db
+					.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
+					.select((eb) => eb.cast<string | null>(eb.fn.max("date"), "text").as("maxDate"))
+					.where("marketplaceId", "=", marketplaceId)
+					.where("merchantId", "=", merchantId)
+					.compile(),
 			);
 			const maxSTDate: string | null = stMaxRow?.maxDate ?? null;
 			const yesterdayMinus1 = DateTime.fromISO(yesterday).minus({ days: 1 }).toISODate()!;
@@ -109,42 +111,50 @@ export function loadLowInventory(
 			type UnitsAcc = { units1d: number; units7d: number; units28d: number; unitsVelocity: number };
 			const unitsByAsin = new Map<string, UnitsAcc>();
 			if (stEnd >= day28start) {
-				const stRows = yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
-							.select((eb) => [
-								eb.ref("childAsin").as("asin"),
-								eb.cast<number | null>(
+				const stRows = yield* runCompiled(sql, () =>
+					db
+						.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
+						.select((eb) => [
+							eb.ref("childAsin").as("asin"),
+							eb
+								.cast<number | null>(
 									eb.fn.sum<number | null>(
-										eb.case().when("date", ">=", isoDateParam(day7start))
+										eb
+											.case()
+											.when("date", ">=", isoDateParam(day7start))
 											.then(jsonbInt(eb.ref("sales"), "unitsOrdered"))
 											.else(ksql.lit(0))
 											.end(),
 									),
 									"integer",
-								).as("units7d"),
-								eb.cast<number | null>(
+								)
+								.as("units7d"),
+							eb
+								.cast<number | null>(
 									eb.fn.sum<number | null>(jsonbInt(eb.ref("sales"), "unitsOrdered")),
 									"integer",
-								).as("units28d"),
-								eb.cast<number | null>(
+								)
+								.as("units28d"),
+							eb
+								.cast<number | null>(
 									eb.fn.sum<number | null>(
-										eb.case().when("date", ">=", isoDateParam(velocityStart))
+										eb
+											.case()
+											.when("date", ">=", isoDateParam(velocityStart))
 											.then(jsonbInt(eb.ref("sales"), "unitsOrdered"))
 											.else(ksql.lit(0))
 											.end(),
 									),
 									"integer",
-								).as("unitsVelocity"),
-							])
-							.where("marketplaceId", "=", marketplaceId)
-							.where("merchantId", "=", merchantId)
-							.where("date", ">=", isoDateParam(day28start))
-							.where("date", "<=", isoDateParam(stEnd))
-							.groupBy("childAsin")
-							.compile(),
+								)
+								.as("unitsVelocity"),
+						])
+						.where("marketplaceId", "=", marketplaceId)
+						.where("merchantId", "=", merchantId)
+						.where("date", ">=", isoDateParam(day28start))
+						.where("date", "<=", isoDateParam(stEnd))
+						.groupBy("childAsin")
+						.compile(),
 				);
 				for (const r of stRows) {
 					unitsByAsin.set(r.asin, {
@@ -158,52 +168,60 @@ export function loadLowInventory(
 
 			// Q2 — ALL_ORDERS units (the recent tail S&T hasn't caught up to)
 			if (aoStart <= yesterday) {
-				const aoRows = yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom("amzreport_ALL_ORDERS")
-							.select((eb) => [
-								"asin",
-								eb.cast<number | null>(
+				const aoRows = yield* runCompiled(sql, () =>
+					db
+						.selectFrom("amzreport_ALL_ORDERS")
+						.select((eb) => [
+							"asin",
+							eb
+								.cast<number | null>(
 									eb.fn.sum<number | null>(
-										eb.case().when("localdate", "=", isoDateParam(yesterday)).then(
-											eb.ref("quantity"),
-										)
-											.else(ksql.lit(0)).end(),
+										eb
+											.case()
+											.when("localdate", "=", isoDateParam(yesterday))
+											.then(eb.ref("quantity"))
+											.else(ksql.lit(0))
+											.end(),
 									),
 									"integer",
-								).as("units1d"),
-								eb.cast<number | null>(
+								)
+								.as("units1d"),
+							eb
+								.cast<number | null>(
 									eb.fn.sum<number | null>(
-										eb.case().when("localdate", ">=", isoDateParam(day7start)).then(
-											eb.ref("quantity"),
-										)
-											.else(ksql.lit(0)).end(),
+										eb
+											.case()
+											.when("localdate", ">=", isoDateParam(day7start))
+											.then(eb.ref("quantity"))
+											.else(ksql.lit(0))
+											.end(),
 									),
 									"integer",
-								).as("units7d"),
-								eb.cast<number | null>(eb.fn.sum<number | null>("quantity"), "integer").as(
-									"units28d",
-								),
-								eb.cast<number | null>(
+								)
+								.as("units7d"),
+							eb.cast<number | null>(eb.fn.sum<number | null>("quantity"), "integer").as("units28d"),
+							eb
+								.cast<number | null>(
 									eb.fn.sum<number | null>(
-										eb.case().when("localdate", ">=", isoDateParam(velocityStart)).then(
-											eb.ref("quantity"),
-										)
-											.else(ksql.lit(0)).end(),
+										eb
+											.case()
+											.when("localdate", ">=", isoDateParam(velocityStart))
+											.then(eb.ref("quantity"))
+											.else(ksql.lit(0))
+											.end(),
 									),
 									"integer",
-								).as("unitsVelocity"),
-							])
-							.where("marketplace_id", "=", marketplaceId)
-							.where("merchant_id", "=", merchantId)
-							.where("localdate", ">=", isoDateParam(aoStart))
-							.where("localdate", "<=", isoDateParam(yesterday))
-							.where("order_status", "!=", "Cancelled")
-							.where("asin", "is not", null)
-							.groupBy("asin")
-							.compile(),
+								)
+								.as("unitsVelocity"),
+						])
+						.where("marketplace_id", "=", marketplaceId)
+						.where("merchant_id", "=", merchantId)
+						.where("localdate", ">=", isoDateParam(aoStart))
+						.where("localdate", "<=", isoDateParam(yesterday))
+						.where("order_status", "!=", "Cancelled")
+						.where("asin", "is not", null)
+						.groupBy("asin")
+						.compile(),
 				);
 				for (const r of aoRows) {
 					// Unreachable: the WHERE excludes a null "asin". The column is nullable in
@@ -236,36 +254,32 @@ export function loadLowInventory(
 			// Q3 — parentAsin (best-effort: catalog, then S&T fallback)
 			const parentAsinMap = new Map<string, string | null>();
 			yield* Effect.gen(function* () {
-				const catalogRows = yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom(catalogSelection().as("catalog"))
-							.select(["asin", "parent_asin as parentAsin"])
-							.where("country", "=", site)
-							.where((eb) => eb("asin", "=", eb.fn.any(ksql.val(topAsins))))
-							.compile(),
+				const catalogRows = yield* runCompiled(sql, () =>
+					db
+						.selectFrom(catalogSelection().as("catalog"))
+						.select(["asin", "parent_asin as parentAsin"])
+						.where("country", "=", site)
+						.where((eb) => eb("asin", "=", eb.fn.any(ksql.val(topAsins))))
+						.compile(),
 				);
 				for (const r of catalogRows) if (r.asin) parentAsinMap.set(r.asin, r.parentAsin ?? null);
 			}).pipe(Effect.catchIf(isMissingRelationOrColumn, () => Effect.void /* best-effort */));
 			const missingParent = topAsins.filter((a) => !parentAsinMap.has(a));
 			if (missingParent.length > 0) {
 				yield* Effect.gen(function* () {
-					const stParentRows = yield* runCompiled(
-						sql,
-						() =>
-							db
-								.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
-								.distinctOn("childAsin")
-								.select(["childAsin as asin", "parentAsin"])
-								.where("marketplaceId", "=", marketplaceId)
-								.where("merchantId", "=", merchantId)
-								.where((eb) => eb("childAsin", "=", eb.fn.any(ksql.val(missingParent))))
-								// DISTINCT ON keeps the first row of each group in ORDER BY order, so
-								// these two must stay in this order and "date" must stay desc.
-								.orderBy("childAsin")
-								.orderBy("date", "desc")
-								.compile(),
+					const stParentRows = yield* runCompiled(sql, () =>
+						db
+							.selectFrom("amzreport_SALES_AND_TRAFFIC__skuByDay")
+							.distinctOn("childAsin")
+							.select(["childAsin as asin", "parentAsin"])
+							.where("marketplaceId", "=", marketplaceId)
+							.where("merchantId", "=", merchantId)
+							.where((eb) => eb("childAsin", "=", eb.fn.any(ksql.val(missingParent))))
+							// DISTINCT ON keeps the first row of each group in ORDER BY order, so
+							// these two must stay in this order and "date" must stay desc.
+							.orderBy("childAsin")
+							.orderBy("date", "desc")
+							.compile(),
 					);
 					for (const r of stParentRows) parentAsinMap.set(r.asin, r.parentAsin ?? null);
 				}).pipe(Effect.catchIf(isMissingRelationOrColumn, () => Effect.void /* best-effort */));
@@ -273,58 +287,59 @@ export function loadLowInventory(
 
 			// Q4 — FBA inventory (the runway driver), one summary per FNSKU, then summed per ASIN.
 			const fbaMap = new Map<string, { inventoryFba: number; inbound: number }>();
-			const fbaRows = yield* runCompiled(
-				sql,
-				() =>
-					db
-						.selectFrom((eb) =>
-							eb
-								.selectFrom("amzspapi_fbaInventory_v1__InventorySummary")
-								// DISTINCT ON keeps the first row of each group in ORDER BY order: each FNSKU's
-								// most recently updated summary. A summary with no FNSKU stays its own group,
-								// keyed by seller SKU; COALESCE would merge it with an FNSKU equal to that
-								// seller SKU, which happens when both are the ASIN. These expressions must
-								// match the leading ORDER BY terms, so keep them literal.
-								.distinctOn([fnSkuKey, noFnSkuKey])
-								.select((eb2) => [
-									jsonbText(eb2.ref("doc"), "asin").as("asin"),
-									eb2.fn.coalesce(
+			const fbaRows = yield* runCompiled(sql, () =>
+				db
+					.selectFrom((eb) =>
+						eb
+							.selectFrom("amzspapi_fbaInventory_v1__InventorySummary")
+							// DISTINCT ON keeps the first row of each group in ORDER BY order: each FNSKU's
+							// most recently updated summary. A summary with no FNSKU stays its own group,
+							// keyed by seller SKU; COALESCE would merge it with an FNSKU equal to that
+							// seller SKU, which happens when both are the ASIN. These expressions must
+							// match the leading ORDER BY terms, so keep them literal.
+							.distinctOn([fnSkuKey, noFnSkuKey])
+							.select((eb2) => [
+								jsonbText(eb2.ref("doc"), "asin").as("asin"),
+								eb2.fn
+									.coalesce(
 										jsonbInt(eb2.ref("doc"), "inventoryDetails", "fulfillableQuantity"),
 										ksql.lit(0),
-									).as("fulfillable"),
-									eb2.fn.coalesce(
+									)
+									.as("fulfillable"),
+								eb2.fn
+									.coalesce(
 										jsonbInt(eb2.ref("doc"), "inventoryDetails", "inboundReceivingQuantity"),
 										ksql.lit(0),
-									).as("receiving"),
-									eb2.fn.coalesce(
+									)
+									.as("receiving"),
+								eb2.fn
+									.coalesce(
 										jsonbInt(eb2.ref("doc"), "inventoryDetails", "inboundShippedQuantity"),
 										ksql.lit(0),
-									).as("shipped"),
-								])
-								.where("merchantId", "=", merchantId)
-								.where("marketplaceId", "=", marketplaceId)
-								.where((eb2) =>
-									eb2(jsonbText(eb2.ref("doc"), "asin"), "=", eb2.fn.any(ksql.val(topAsins)))
-								)
-								.orderBy(fnSkuKey)
-								.orderBy(noFnSkuKey)
-								.orderBy("updatedAt", "desc")
-								.orderBy("sellerSku")
-								.as("s")
-						)
-						.select((eb) => [
-							"asin",
-							eb.cast<number | null>(eb.fn.sum<number | null>("fulfillable"), "integer").as(
-								"inventoryFba",
-							),
-							eb.cast<number | null>(
+									)
+									.as("shipped"),
+							])
+							.where("merchantId", "=", merchantId)
+							.where("marketplaceId", "=", marketplaceId)
+							.where((eb2) => eb2(jsonbText(eb2.ref("doc"), "asin"), "=", eb2.fn.any(ksql.val(topAsins))))
+							.orderBy(fnSkuKey)
+							.orderBy(noFnSkuKey)
+							.orderBy("updatedAt", "desc")
+							.orderBy("sellerSku")
+							.as("s"),
+					)
+					.select((eb) => [
+						"asin",
+						eb.cast<number | null>(eb.fn.sum<number | null>("fulfillable"), "integer").as("inventoryFba"),
+						eb
+							.cast<number | null>(
 								eb.fn.sum<number | null>(eb("receiving", "+", eb.ref("shipped"))),
 								"integer",
 							)
-								.as("inbound"),
-						])
-						.groupBy("asin")
-						.compile(),
+							.as("inbound"),
+					])
+					.groupBy("asin")
+					.compile(),
 			);
 			for (const r of fbaRows) {
 				// Unreachable: `"doc"->>'asin' = ANY(...)` is never true for a null.
@@ -335,45 +350,41 @@ export function loadLowInventory(
 			// Q5 — FBM inventory (best-effort)
 			const fbmMap = new Map<string, number>();
 			yield* Effect.gen(function* () {
-				const fbmRows = yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom((eb) =>
-								eb
-									.selectFrom("amzreport_MERCHANT_LISTINGS_ALL")
-									.select((eb2) => [
-										jsonbText(eb2.ref("doc"), "asin1").as("asin"),
-										"sellerSku",
-										// The key is (merchantId, marketplaceId, sellerSku) and the WHERE below filters
-										// merchantId and marketplaceId, so each group holds one row and MAX reads it.
-										eb2.cast<number | null>(
+				const fbmRows = yield* runCompiled(sql, () =>
+					db
+						.selectFrom((eb) =>
+							eb
+								.selectFrom("amzreport_MERCHANT_LISTINGS_ALL")
+								.select((eb2) => [
+									jsonbText(eb2.ref("doc"), "asin1").as("asin"),
+									"sellerSku",
+									// The key is (merchantId, marketplaceId, sellerSku) and the WHERE below filters
+									// merchantId and marketplaceId, so each group holds one row and MAX reads it.
+									eb2
+										.cast<number | null>(
 											eb2.fn.max<number | null>(
 												eb2.fn.coalesce(jsonbInt(eb2.ref("doc"), "quantity"), ksql.lit(0)),
 											),
 											"integer",
-										).as("skuQty"),
-									])
-									.where("deletedAt", "is", null)
-									.where((eb2) =>
-										eb2(jsonbText(eb2.ref("doc"), "fulfillment-channel"), "=", "DEFAULT")
-									)
-									.where("merchantId", "=", merchantId)
-									.where("marketplaceId", "=", marketplaceId)
-									.where((eb2) =>
-										eb2(jsonbText(eb2.ref("doc"), "asin1"), "=", eb2.fn.any(ksql.val(topAsins)))
-									)
-									.groupBy((eb2) => [jsonbText(eb2.ref("doc"), "asin1"), eb2.ref("sellerSku")])
-									.as("t")
-							)
-							.select((eb) => [
-								"asin",
-								eb.cast<number | null>(eb.fn.sum<number | null>("skuQty"), "integer").as(
-									"inventoryFbm",
-								),
-							])
-							.groupBy("asin")
-							.compile(),
+										)
+										.as("skuQty"),
+								])
+								.where("deletedAt", "is", null)
+								.where((eb2) => eb2(jsonbText(eb2.ref("doc"), "fulfillment-channel"), "=", "DEFAULT"))
+								.where("merchantId", "=", merchantId)
+								.where("marketplaceId", "=", marketplaceId)
+								.where((eb2) =>
+									eb2(jsonbText(eb2.ref("doc"), "asin1"), "=", eb2.fn.any(ksql.val(topAsins))),
+								)
+								.groupBy((eb2) => [jsonbText(eb2.ref("doc"), "asin1"), eb2.ref("sellerSku")])
+								.as("t"),
+						)
+						.select((eb) => [
+							"asin",
+							eb.cast<number | null>(eb.fn.sum<number | null>("skuQty"), "integer").as("inventoryFbm"),
+						])
+						.groupBy("asin")
+						.compile(),
 				);
 				for (const r of fbmRows) {
 					// Unreachable: the inner query's `"doc"->>'asin1' = ANY(...)` excludes nulls.
@@ -385,23 +396,21 @@ export function loadLowInventory(
 			// Q6 — family / label (best-effort)
 			const familyMap = new Map<string, { family: string; label: string }>();
 			yield* Effect.gen(function* () {
-				const familyRows = yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom("brand_config_amazon_asin as aa")
-							.leftJoin("brand_config_amazon_family as af", "af.family", "aa.family")
-							.select([
-								"aa.asin",
-								"aa.family",
-								"aa.labelInFamily",
-								"aa.countryToLabelInFamily",
-								"aa.labelStandalone",
-								"aa.msku",
-								"af.label as familyLabel",
-							])
-							.where((eb) => eb("aa.asin", "=", eb.fn.any(ksql.val(topAsins))))
-							.compile(),
+				const familyRows = yield* runCompiled(sql, () =>
+					db
+						.selectFrom("brand_config_amazon_asin as aa")
+						.leftJoin("brand_config_amazon_family as af", "af.family", "aa.family")
+						.select([
+							"aa.asin",
+							"aa.family",
+							"aa.labelInFamily",
+							"aa.countryToLabelInFamily",
+							"aa.labelStandalone",
+							"aa.msku",
+							"af.label as familyLabel",
+						])
+						.where((eb) => eb("aa.asin", "=", eb.fn.any(ksql.val(topAsins))))
+						.compile(),
 				);
 				for (const r of familyRows) {
 					// `countryToLabelInFamily` is `jsonb`, so the inferred type is `JsonValue`
@@ -409,17 +418,23 @@ export function loadLowInventory(
 					// column does the same (`asRecord` then `strOrNull`, see
 					// `amzlibraryapp/src/lib/queries/family.ts:91`).
 					const ctlif = r.countryToLabelInFamily;
-					const override = typeof ctlif === "object" && ctlif !== null && !Array.isArray(ctlif)
-						? ctlif[site]
-						: undefined;
-					const label = (typeof override === "string" ? override : null) ?? r.labelInFamily ??
-						r.labelStandalone ?? r.msku ?? r.asin;
+					const override =
+						typeof ctlif === "object" && ctlif !== null && !Array.isArray(ctlif) ? ctlif[site] : undefined;
+					const label =
+						(typeof override === "string" ? override : null) ??
+						r.labelInFamily ??
+						r.labelStandalone ??
+						r.msku ??
+						r.asin;
 					familyMap.set(r.asin, { family: r.family ?? MISSING_FAMILY, label });
 				}
-			}).pipe(Effect.catchIf(isMissingRelationOrColumn, () =>
-				Effect.sync(() => {
-					for (const a of topAsins) familyMap.set(a, { family: "**ERROR**", label: a });
-				})));
+			}).pipe(
+				Effect.catchIf(isMissingRelationOrColumn, () =>
+					Effect.sync(() => {
+						for (const a of topAsins) familyMap.set(a, { family: "**ERROR**", label: a });
+					}),
+				),
+			);
 
 			// Compute velocity & runway per ASIN
 			for (const asin of topAsins) {
@@ -433,9 +448,8 @@ export function loadLowInventory(
 
 				const totalInventory = fba.inventoryFba + inventoryFbm;
 				const runway = unitsDaily > 0 ? Math.min(9999, Math.round(totalInventory / unitsDaily)) : null;
-				const runwayWithInbound = unitsDaily > 0
-					? Math.min(9999, Math.round((totalInventory + fba.inbound) / unitsDaily))
-					: null;
+				const runwayWithInbound =
+					unitsDaily > 0 ? Math.min(9999, Math.round((totalInventory + fba.inbound) / unitsDaily)) : null;
 
 				allRows.push({
 					merchantId,

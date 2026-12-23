@@ -18,8 +18,8 @@ src/
   startup.ts               # cwd-first environment loading and package-root fallback
   amazonConstants.ts       # marketplace facts (mirrored from the monorepo's canonical module)
   sqlGuardrails.ts         # execution guards shared by the four SQL tools
-  tools/load*/             # ads, traffic, SQP, rank, economics, products, FBA stockouts, and TFL inventory
-  tools/inventoryPacing/   # Amazon inventory-to-ad action
+  tools/load*/             # ads, search terms, traffic, SQP, rank, economics, products, inventory, FBA stockouts, and TFL inventory
+  tools/inventoryPacing/   # Amazon inventory-to-ad action; superseded by loadInventory
   tools/salesDropDiagnosis/ {types,load,render,contract}.ts
   tools/executeSql/        # guarded read-only SQL passthrough
   tools/{listTables,describeTable}/  # information_schema reads, own schema only
@@ -171,7 +171,7 @@ The CLI data commands follow the same routing and require `--wsid`, e.g.
 ## Parity
 
 `test/parity_salesDropDiagnosis.ts` runs the agency reference
-(`deno task reports salesDropDiagnosis`) and this port against the **same** client
+(`bun run reports salesDropDiagnosis`) and this port against the **same** client
 DB and deep-compares every matched store (numeric tolerance 1e-9). It derives the
 `POSTGRES_URL` from the agency repo's `pg_service.conf` + `.env.local`.
 That entry's login predates Databrill's role provisioning, so the script copies
@@ -189,9 +189,10 @@ CLIENT=exampleclient AGENCY_REPO=~/src/agency-repo bun run test/parity_salesDrop
 - `loadAds`, `loadTraffic`, `loadSqp`, `loadRank`, and `loadEconomics`
 - `loadSearchTerms` for reported Amazon Ads terms, spending and conversions
 - `loadProducts` for product discovery (see below)
+- `loadInventory` for current Amazon stock per FNSKU, with velocity, runway and ad spend per ASIN and per family; `stores` is required, and what the figures mean for advertising is left to the reader
 - `loadAmazonFbaStockouts` for stockout episodes per merchant, marketplace and FNSKU, from FBA inventory history and, for the days before a store's history starts, the FBA inventory ledger; `stores` is required
 - `loadTflInventory` when the selected workspace enables `tflInventory`
-- `inventoryPacing`
+- `inventoryPacing`, superseded by `loadInventory` and kept for existing callers
 - `salesDropDiagnosis`
 - `listTables`, `describeTable` and `executeSql` when the workspace enables `sql`
 - `writeSql` when the workspace enables `sqlWrite`

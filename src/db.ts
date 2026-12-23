@@ -32,7 +32,7 @@ export function getSql(connectionString: string): Result.Result<Sql, Error> {
 			connect_timeout: 10,
 			types: makePostgresJsTypes(),
 			transform: { undefined: null },
-		})
+		}),
 	);
 }
 
@@ -53,31 +53,39 @@ export function createSqlProvider(config: Config): SqlProvider {
 	let closing: Effect.Effect<void, Error> | undefined;
 
 	function endAll(): Effect.Effect<void, Error> {
-		return Effect.uninterruptible(Effect.gen(function* () {
-			if (closing !== undefined) {
-				return yield* closing;
-			}
-			const attempt = yield* Effect.cached(
-				ownership.withPermits(1)(Effect.gen(function* () {
-					let failures: Cause.Cause<Error> = Cause.empty;
-					for (const [wsid, sql] of pools) {
-						const result = yield* Effect.exit(tryPromiseOrOperationError(() => sql.end()));
-						if (Exit.isSuccess(result)) {
-							pools.delete(wsid);
-						} else {
-							failures = combineCauses(failures, result.cause);
-						}
-					}
-					if (!causeIsEmpty(failures)) {
-						return yield* Effect.failCause(failures);
-					}
-				})),
-			);
-			closing = attempt;
-			return yield* attempt.pipe(Effect.ensuring(Effect.sync(() => {
-				closing = undefined;
-			})));
-		}));
+		return Effect.uninterruptible(
+			Effect.gen(function* () {
+				if (closing !== undefined) {
+					return yield* closing;
+				}
+				const attempt = yield* Effect.cached(
+					ownership.withPermits(1)(
+						Effect.gen(function* () {
+							let failures: Cause.Cause<Error> = Cause.empty;
+							for (const [wsid, sql] of pools) {
+								const result = yield* Effect.exit(tryPromiseOrOperationError(() => sql.end()));
+								if (Exit.isSuccess(result)) {
+									pools.delete(wsid);
+								} else {
+									failures = combineCauses(failures, result.cause);
+								}
+							}
+							if (!causeIsEmpty(failures)) {
+								return yield* Effect.failCause(failures);
+							}
+						}),
+					),
+				);
+				closing = attempt;
+				return yield* attempt.pipe(
+					Effect.ensuring(
+						Effect.sync(() => {
+							closing = undefined;
+						}),
+					),
+				);
+			}),
+		);
 	}
 
 	return {
@@ -86,16 +94,20 @@ export function createSqlProvider(config: Config): SqlProvider {
 				if (closing !== undefined) {
 					yield* closing;
 				}
-				return yield* ownership.withPermits(1)(Effect.uninterruptible(Effect.gen(function* () {
-					const ws = yield* Effect.fromResult(resolveWorkspace(config, args));
-					let sql = pools.get(ws.wsid);
-					if (sql === undefined) {
-						// Hold ownership and defer interruption until the new handle is cached.
-						sql = yield* Effect.fromResult(getSql(ws.database.postgresUrl));
-						pools.set(ws.wsid, sql);
-					}
-					return sql;
-				})));
+				return yield* ownership.withPermits(1)(
+					Effect.uninterruptible(
+						Effect.gen(function* () {
+							const ws = yield* Effect.fromResult(resolveWorkspace(config, args));
+							let sql = pools.get(ws.wsid);
+							if (sql === undefined) {
+								// Hold ownership and defer interruption until the new handle is cached.
+								sql = yield* Effect.fromResult(getSql(ws.database.postgresUrl));
+								pools.set(ws.wsid, sql);
+							}
+							return sql;
+						}),
+					),
+				);
 			});
 		},
 		endAll,

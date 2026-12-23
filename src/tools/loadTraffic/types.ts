@@ -5,10 +5,10 @@
  */
 
 export const VALID_TRAFFIC_GROUP_BY = ["asin", "family"] as const;
-export type TrafficGroupBy = typeof VALID_TRAFFIC_GROUP_BY[number];
+export type TrafficGroupBy = (typeof VALID_TRAFFIC_GROUP_BY)[number];
 
 export const VALID_TRAFFIC_TIME_UNITS = ["DAY", "WEEK", "MONTH"] as const;
-export type TrafficTimeUnit = typeof VALID_TRAFFIC_TIME_UNITS[number];
+export type TrafficTimeUnit = (typeof VALID_TRAFFIC_TIME_UNITS)[number];
 
 /** One bucket of Sales & Traffic metrics for one ASIN (or family) in one marketplace. */
 export interface TrafficRow {

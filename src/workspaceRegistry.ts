@@ -40,7 +40,7 @@
  *     alone breaks the canonical copy, not just the links.
  */
 
-import { Config as EffectConfig, Effect, Option, Result, Schema } from "effect";
+import { Effect, Config as EffectConfig, Option, Result, Schema } from "effect";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, resolve as resolvePath } from "node:path";
 import { canonicalCountryCode, countryCodeToMarketplaceInfo } from "./amazonConstants.ts";
@@ -170,10 +170,12 @@ export function loadConfig(
 		let loaded: { readonly path: string; readonly text: string } | undefined;
 		let readError: Error | undefined;
 		for (const candidate of paths) {
-			const read = yield* Effect.result(Effect.tryPromise({
-				try: (signal) => readFile(candidate, { encoding: "utf8", signal }),
-				catch: (cause) => new Error(`DATABRILL_CONFIG: cannot read ${candidate}`, { cause }),
-			}));
+			const read = yield* Effect.result(
+				Effect.tryPromise({
+					try: (signal) => readFile(candidate, { encoding: "utf8", signal }),
+					catch: (cause) => new Error(`DATABRILL_CONFIG: cannot read ${candidate}`, { cause }),
+				}),
+			);
 			if (Result.isSuccess(read)) {
 				loaded = { path: candidate, text: read.success };
 				break;
@@ -231,9 +233,7 @@ function expandEnv(raw: string): Effect.Effect<string, Error> {
 		}
 		if (missing.length > 0) {
 			return yield* Effect.fail(
-				new Error(
-					`DATABRILL_CONFIG references undefined environment variable(s): ${missing.join(", ")}`,
-				),
+				new Error(`DATABRILL_CONFIG references undefined environment variable(s): ${missing.join(", ")}`),
 			);
 		}
 		return raw.replace(placeholder, (_match, name: string) => values.get(name) ?? "");
@@ -281,9 +281,8 @@ function build(parsed: RegistryInput, source: string): Result.Result<Config, Err
 
 		for (const [wsid, ws] of Object.entries(parsed.workspaces)) {
 			const { postgresUrl } = ws.database;
-			const schema = typeof ws.database.schema === "string" && ws.database.schema
-				? ws.database.schema
-				: `w${wsid}`;
+			const schema =
+				typeof ws.database.schema === "string" && ws.database.schema ? ws.database.schema : `w${wsid}`;
 			const merchants: Record<string, Merchant> = {};
 			for (const [merchantId, m] of Object.entries(ws.merchants)) {
 				const countries: string[] = [];

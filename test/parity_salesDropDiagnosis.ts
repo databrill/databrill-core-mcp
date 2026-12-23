@@ -5,7 +5,7 @@
  * client.json identity for DB discovery, injecting `sql`) did not change the math.
  *
  * Method: run BOTH against the SAME client DB.
- *   • reference: `deno task reports salesDropDiagnosis` in the agency repo
+ *   • reference: `bun run reports salesDropDiagnosis` in the agency repo
  *     (connects via pg_service `w{wsid}`).
  *   • port:      this repo's `load()` in-process, POSTGRES_URL derived from the
  *     agency repo's pg_service.conf + .env.local password (same physical DB).
@@ -76,16 +76,16 @@ function derivePostgresUrl(): string {
 	const searchPath = kv.options?.match(/search_path=([^\s]+)/)?.[1];
 	if (searchPath) params.push(`options=${encodeURIComponent(`-c search_path=${searchPath}`)}`);
 	const query = params.length ? `?${params.join("&")}` : "";
-	return `postgresql://${encodeURIComponent(kv.user)}:${
-		encodeURIComponent(password)
-	}@${kv.host}:${kv.port}/${kv.dbname}${query}`;
+	return `postgresql://${encodeURIComponent(kv.user)}:${encodeURIComponent(
+		password,
+	)}@${kv.host}:${kv.port}/${kv.dbname}${query}`;
 }
 
 function runReference(): StoreDiagnosis[] {
 	const stdout = execFileSync(
-		"deno",
+		"bun",
 		[
-			"task",
+			"run",
 			"reports",
 			"salesDropDiagnosis",
 			"--client",
@@ -104,15 +104,18 @@ async function runPort(url: string): Promise<StoreDiagnosis[]> {
 	const sql = await Effect.runPromise(Effect.fromResult(getSql(url)));
 	try {
 		return await Effect.runPromise(
-			load({
-				stores: null,
-				allStores: true,
-				recentDays: 7,
-				baselineDays: 28,
-				dropThreshold: 0.10,
-				inventoryRunwayMax: 14,
-				skipInventory: true,
-			}, sql),
+			load(
+				{
+					stores: null,
+					allStores: true,
+					recentDays: 7,
+					baselineDays: 28,
+					dropThreshold: 0.1,
+					inventoryRunwayMax: 14,
+					skipInventory: true,
+				},
+				sql,
+			),
 		);
 	} finally {
 		await sql.end();
@@ -135,13 +138,15 @@ function diff(a: unknown, b: unknown, path: string, out: string[]): void {
 		return;
 	}
 	if (Array.isArray(a) || Array.isArray(b)) {
-		const aa = a as unknown[], bb = b as unknown[];
+		const aa = a as unknown[],
+			bb = b as unknown[];
 		if (!Array.isArray(a) || !Array.isArray(b)) return void out.push(`${path}: array/non-array mismatch`);
 		if (aa.length !== bb.length) out.push(`${path}.length: ${aa.length} ≠ ${bb.length}`);
 		for (let i = 0; i < Math.min(aa.length, bb.length); i++) diff(aa[i], bb[i], `${path}[${i}]`, out);
 		return;
 	}
-	const ao = a as Record<string, unknown>, bo = b as Record<string, unknown>;
+	const ao = a as Record<string, unknown>,
+		bo = b as Record<string, unknown>;
 	for (const k of new Set([...Object.keys(ao), ...Object.keys(bo)])) diff(ao[k], bo[k], `${path}.${k}`, out);
 }
 
@@ -155,7 +160,7 @@ async function main() {
 	console.log(`Parity: salesDropDiagnosis — client=${CLIENT}, agency=${AGENCY_REPO}`);
 	const url = derivePostgresUrl();
 
-	console.log("• running agency reference (deno task reports)…");
+	console.log("• running agency reference (bun run reports)…");
 	const ref = runReference();
 	console.log("• running port (in-process)…");
 	const port = await runPort(url);
@@ -171,7 +176,8 @@ async function main() {
 	const labelNotes: string[] = [];
 	for (const k of refMap.keys()) {
 		if (!portMap.has(k)) continue;
-		const r = refMap.get(k)!, p = portMap.get(k)!;
+		const r = refMap.get(k)!,
+			p = portMap.get(k)!;
 		if (r.site !== p.site || r.store !== p.store) {
 			labelNotes.push(
 				`${k}: ref site/label ${r.site}/${r.store} vs port ${p.site}/${p.store} (GB/UK convention)`,
@@ -201,4 +207,4 @@ async function main() {
 	);
 }
 
-main().catch((e) => fail(e instanceof Error ? e.stack ?? e.message : String(e)));
+main().catch((e) => fail(e instanceof Error ? (e.stack ?? e.message) : String(e)));

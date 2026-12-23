@@ -67,23 +67,25 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 		// Which per-marketplace rank tables actually exist?
 		// These direct driver calls cannot be cancelled; finish each before releasing the connection.
 		const wanted = countries.map((c) => `amazon_sales_rank__${c.toLowerCase()}`);
-		const existRows = yield* tryPromiseOrOperationError(() =>
-			sql<Array<{ table_name: string }>>`
+		const existRows = yield* tryPromiseOrOperationError(
+			() =>
+				sql<Array<{ table_name: string }>>`
 		SELECT table_name FROM information_schema.tables
 		WHERE table_schema = ANY(current_schemas(false)) AND table_name IN ${sql(wanted)}
-	`
+	`,
 		).pipe(Effect.uninterruptible);
 		const existing = new Set(existRows.map((r) => r.table_name));
 
 		// Subcategory names come from amazon_browse_node, which not every client DB
 		// has — resolve names only when it's present, else fall back to the code.
-		const browseRows = yield* tryPromiseOrOperationError(() =>
-			sql<Array<{ exists: boolean }>>`
+		const browseRows = yield* tryPromiseOrOperationError(
+			() =>
+				sql<Array<{ exists: boolean }>>`
 		SELECT EXISTS (
 			SELECT 1 FROM information_schema.tables
 			WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'amazon_browse_node'
 		) AS exists
-	`
+	`,
 		).pipe(Effect.uninterruptible);
 		const hasBrowseNode = browseRows[0]?.exists === true;
 
@@ -119,18 +121,19 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 			// its own time-zone parameter, which would not match.
 			const selectedAsins = asins?.get(marketplaceId);
 			const asinFilter = asins === null ? sql`` : sql`AND asin = ANY(${[...(selectedAsins ?? [])]}::text[])`;
-			const rows = yield* tryPromiseOrOperationError(() =>
-				sql<
-					Array<{
-						asin: string;
-						categoryId: string;
-						categoryType: 0 | 1;
-						rank: number;
-						date: string;
-						firstSeenAt: string;
-						lastSeenAt: string;
-					}>
-				>`
+			const rows = yield* tryPromiseOrOperationError(
+				() =>
+					sql<
+						Array<{
+							asin: string;
+							categoryId: string;
+							categoryType: 0 | 1;
+							rank: number;
+							date: string;
+							firstSeenAt: string;
+							lastSeenAt: string;
+						}>
+					>`
 			SELECT DISTINCT ON (asin, "categoryId", day)
 				asin, "categoryId", "categoryType", rank, day::text AS date,
 				to_char("time" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "firstSeenAt",
@@ -148,15 +151,15 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 					${asinFilter}
 			) s
 			ORDER BY asin, "categoryId", day, "time" DESC
-		`
+		`,
 			).pipe(Effect.uninterruptible);
 
 			// Resolve browse-node subcategory codes → display names for this marketplace.
 			const numeric = [
 				...new Set(
-					rows.filter((r) => isBrowseNodeId(categoryKindOf(r.categoryType), r.categoryId)).map((r) =>
-						r.categoryId
-					),
+					rows
+						.filter((r) => isBrowseNodeId(categoryKindOf(r.categoryType), r.categoryId))
+						.map((r) => r.categoryId),
 				),
 			];
 			const nameMap = new Map<string, string>();
@@ -166,15 +169,13 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 				// not type-check. Nothing changes on the wire — postgres.js infers OID 0
 				// (unspecified) for both a number and a string, and Postgres resolves it
 				// against the `int8` column either way.
-				const nameRows = yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom("amazon_browse_node")
-							.select((eb) => [eb.cast<string>(eb.ref("id"), "text").as("id"), "name"])
-							.where("marketplace_code", "=", country)
-							.where("id", "in", numeric)
-							.compile(),
+				const nameRows = yield* runCompiled(sql, () =>
+					db
+						.selectFrom("amazon_browse_node")
+						.select((eb) => [eb.cast<string>(eb.ref("id"), "text").as("id"), "name"])
+						.where("marketplace_code", "=", country)
+						.where("id", "in", numeric)
+						.compile(),
 				);
 				for (const nr of nameRows) nameMap.set(nr.id, nr.name);
 			}
@@ -192,7 +193,7 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 					category,
 					categoryKind,
 					categoryName: isBrowseNodeId(categoryKind, category)
-						? nameMap.get(category) ?? `subcategory ${category}`
+						? (nameMap.get(category) ?? `subcategory ${category}`)
 						: category,
 				});
 			}

@@ -33,8 +33,7 @@ export const loadSearchTermsTool = {
 			when: {
 				type: "string",
 				minLength: 1,
-				description:
-					`ISO 8601 interval or duration (for example P7D), up to ${MAX_SEARCH_TERM_DAYS} inclusive dates. A duration ends on the latest ad date of the selected stores.`,
+				description: `ISO 8601 interval or duration (for example P7D), up to ${MAX_SEARCH_TERM_DAYS} inclusive dates. A duration ends on the latest ad date of the selected stores.`,
 			},
 			groupBy: {
 				type: "string",

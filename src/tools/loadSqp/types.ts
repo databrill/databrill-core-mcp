@@ -15,7 +15,7 @@ export const VALID_SQP_TIME_UNITS = ["WEEK", "MONTH"] as const;
 export const DEFAULT_KEYWORD_LIMIT = 25;
 /** The largest keywordLimit accepted; a larger request is rejected, not clamped. */
 export const MAX_KEYWORD_LIMIT = 200;
-export type SqpTimeUnit = typeof VALID_SQP_TIME_UNITS[number];
+export type SqpTimeUnit = (typeof VALID_SQP_TIME_UNITS)[number];
 
 /**
  * Our and the market's impressions, clicks, cart adds and purchases, each with

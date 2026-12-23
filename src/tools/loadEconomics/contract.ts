@@ -18,12 +18,14 @@ const inputSchema = {
 		},
 		when: {
 			type: "string",
-			description: "ISO 8601 interval or duration. Both ends are inclusive. A bare duration ends at the latest " +
+			description:
+				"ISO 8601 interval or duration. Both ends are inclusive. A bare duration ends at the latest " +
 				"date with advertising data in the database. Required.",
 		},
 		products: {
 			type: "string",
-			description: "Optional filter: family names, parent ASINs (auto-expanded), or child ASINs. A family name " +
+			description:
+				"Optional filter: family names, parent ASINs (auto-expanded), or child ASINs. A family name " +
 				"that maps to no ASIN is dropped without an error; the call fails only when no token resolves to " +
 				"any ASIN.",
 		},
@@ -48,11 +50,12 @@ function parseParams(args: Record<string, unknown>): Result.Result<LoadEconomics
 			stores: yield* stringArgument(args["stores"], "stores"),
 			when: yield* stringArgument(args["when"], "when"),
 			products: typeof args["products"] === "string" ? args["products"] : undefined,
-			economics: args["economics"] === undefined || args["economics"] === null
-				? null
-				: yield* Schema.decodeUnknownResult(EconomicsInputSchema)(args["economics"]).pipe(
-					Result.mapError((cause) => new Error(`Invalid economics: ${cause.message}`)),
-				),
+			economics:
+				args["economics"] === undefined || args["economics"] === null
+					? null
+					: yield* Schema.decodeUnknownResult(EconomicsInputSchema)(args["economics"]).pipe(
+							Result.mapError((cause) => new Error(`Invalid economics: ${cause.message}`)),
+						),
 		};
 	});
 }

@@ -37,6 +37,7 @@ import { loadSqp } from "../src/tools/loadSqp/load.ts";
 import { loadRank } from "../src/tools/loadRank/load.ts";
 import { loadEconomics } from "../src/tools/loadEconomics/load.ts";
 import { loadInventoryPacing } from "../src/tools/inventoryPacing/load.ts";
+import { loadInventory } from "../src/tools/loadInventory/load.ts";
 import { loadProductsTool } from "../src/tools/loadProducts/contract.ts";
 import { loadAmazonFbaStockouts } from "../src/tools/loadAmazonFbaStockouts/load.ts";
 import { loadTflInventory } from "../src/tools/loadTflInventory/load.ts";
@@ -59,16 +60,12 @@ const program = Effect.gen(function* () {
 	const config = loadedConfig;
 	const provider = yield* acquireSqlProvider(config);
 
-	const listWorkspacesCommand = Command.make(
-		"listWorkspaces",
-		{},
-		() => Effect.fromResult(printJson(summarizeConfig(config))),
+	const listWorkspacesCommand = Command.make("listWorkspaces", {}, () =>
+		Effect.fromResult(printJson(summarizeConfig(config))),
 	).pipe(Command.withDescription("List configured workspaces and merchants without connecting to a database"));
 
 	/** Shared required `--wsid` option. */
-	const wsidOption = Flag.String("wsid").pipe(
-		Flag.withDescription("Workspace id (required for every data command)"),
-	);
+	const wsidOption = Flag.String("wsid").pipe(Flag.withDescription("Workspace id (required for every data command)"));
 
 	/** Resolve the connection for a command from its explicit `--wsid`. */
 	function resolveSql(o: { wsid: string }): Effect.Effect<Sql, Error> {
@@ -111,17 +108,20 @@ const program = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				{
-					const result = yield* loadAds({
-						stores: o.stores,
-						when: o.when,
-						groupBy: o.groupBy,
-						timeUnit: Option.getOrUndefined(o.timeUnit),
-						products: Option.getOrUndefined(o.products),
-						filter: Option.getOrUndefined(o.filter),
-						derived: o.derived,
-						nested: o.nested,
-						format: "json",
-					}, sql);
+					const result = yield* loadAds(
+						{
+							stores: o.stores,
+							when: o.when,
+							groupBy: o.groupBy,
+							timeUnit: Option.getOrUndefined(o.timeUnit),
+							products: Option.getOrUndefined(o.products),
+							filter: Option.getOrUndefined(o.filter),
+							derived: o.derived,
+							nested: o.nested,
+							format: "json",
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -152,19 +152,22 @@ const program = Effect.gen(function* () {
 		(o) =>
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
-				const result = yield* loadSearchTerms({
-					stores: o.stores,
-					when: o.when,
-					groupBy: o.groupBy,
-					products: Option.getOrUndefined(o.products),
-					clicksMin: Option.getOrUndefined(o.clicksMin),
-					campaignId: Option.getOrUndefined(o.campaignId),
-					adGroupId: Option.getOrUndefined(o.adGroupId),
-					searchTerm: Option.getOrUndefined(o.searchTerm),
-					adProduct: Option.getOrUndefined(o.adProduct),
-					rowLimit: Option.getOrUndefined(o.rowLimit),
-					offset: Option.getOrUndefined(o.offset),
-				}, sql);
+				const result = yield* loadSearchTerms(
+					{
+						stores: o.stores,
+						when: o.when,
+						groupBy: o.groupBy,
+						products: Option.getOrUndefined(o.products),
+						clicksMin: Option.getOrUndefined(o.clicksMin),
+						campaignId: Option.getOrUndefined(o.campaignId),
+						adGroupId: Option.getOrUndefined(o.adGroupId),
+						searchTerm: Option.getOrUndefined(o.searchTerm),
+						adProduct: Option.getOrUndefined(o.adProduct),
+						rowLimit: Option.getOrUndefined(o.rowLimit),
+						offset: Option.getOrUndefined(o.offset),
+					},
+					sql,
+				);
 				yield* Effect.fromResult(printJson(result));
 			}),
 	).pipe(Command.withDescription("Fetch reported Amazon Ads search terms with spend and conversions"));
@@ -187,7 +190,7 @@ const program = Effect.gen(function* () {
 			),
 			recentDays: Flag.Int("recent-days").pipe(Flag.withDefault(7)),
 			baselineDays: Flag.Int("baseline-days").pipe(Flag.withDefault(28)),
-			dropThreshold: Flag.Finite("drop-threshold").pipe(Flag.withDefault(0.10)),
+			dropThreshold: Flag.Finite("drop-threshold").pipe(Flag.withDefault(0.1)),
 			inventoryRunwayMax: Flag.Int("inventory-runway-max").pipe(Flag.withDefault(14)),
 			skipInventory: Flag.Boolean("skip-inventory").pipe(Flag.withDefault(false)),
 		},
@@ -196,15 +199,23 @@ const program = Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				const storesRaw = Option.getOrUndefined(o.stores);
 				{
-					const rows = yield* load({
-						stores: storesRaw ? storesRaw.split(",").map((s) => s.trim()).filter(Boolean) : null,
-						allStores: o.allStores,
-						recentDays: o.recentDays,
-						baselineDays: o.baselineDays,
-						dropThreshold: o.dropThreshold,
-						inventoryRunwayMax: o.inventoryRunwayMax,
-						skipInventory: o.skipInventory,
-					}, sql);
+					const rows = yield* load(
+						{
+							stores: storesRaw
+								? storesRaw
+										.split(",")
+										.map((s) => s.trim())
+										.filter(Boolean)
+								: null,
+							allStores: o.allStores,
+							recentDays: o.recentDays,
+							baselineDays: o.baselineDays,
+							dropThreshold: o.dropThreshold,
+							inventoryRunwayMax: o.inventoryRunwayMax,
+							skipInventory: o.skipInventory,
+						},
+						sql,
+					);
 					yield* Effect.fromResult(render(rows, o.format));
 				}
 			}),
@@ -219,27 +230,25 @@ const program = Effect.gen(function* () {
 			stores: Flag.String("stores").pipe(
 				Flag.withDescription("country code, region, marketplaceId, '*', or {merchantId}-{scope}"),
 			),
-			when: Flag.String("when").pipe(
-				Flag.withDescription("ISO interval/duration: P7D, 2026-03-30/2026-04-05"),
-			),
+			when: Flag.String("when").pipe(Flag.withDescription("ISO interval/duration: P7D, 2026-03-30/2026-04-05")),
 			groupBy: Flag.String("groupBy").pipe(Flag.withDescription("asin (default) | family"), Flag.optional),
-			timeUnit: Flag.String("timeUnit").pipe(
-				Flag.withDescription("WEEK (default) | DAY | MONTH"),
-				Flag.optional,
-			),
+			timeUnit: Flag.String("timeUnit").pipe(Flag.withDescription("WEEK (default) | DAY | MONTH"), Flag.optional),
 			products: Flag.String("products").pipe(Flag.optional),
 		},
 		(o) =>
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				{
-					const result = yield* loadTraffic({
-						stores: o.stores,
-						when: o.when,
-						groupBy: Option.getOrUndefined(o.groupBy),
-						timeUnit: Option.getOrUndefined(o.timeUnit),
-						products: Option.getOrUndefined(o.products),
-					}, sql);
+					const result = yield* loadTraffic(
+						{
+							stores: o.stores,
+							when: o.when,
+							groupBy: Option.getOrUndefined(o.groupBy),
+							timeUnit: Option.getOrUndefined(o.timeUnit),
+							products: Option.getOrUndefined(o.products),
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -254,10 +263,7 @@ const program = Effect.gen(function* () {
 			),
 			when: Flag.String("when").pipe(Flag.withDescription("ISO interval/duration")),
 			products: Flag.String("products").pipe(Flag.optional),
-			timeUnit: Flag.String("timeUnit").pipe(
-				Flag.withDescription("WEEK (default) | MONTH"),
-				Flag.optional,
-			),
+			timeUnit: Flag.String("timeUnit").pipe(Flag.withDescription("WEEK (default) | MONTH"), Flag.optional),
 			keywordLimit: Flag.Int("keywordLimit").pipe(
 				Flag.withDescription("Top-N search queries by market impressions, 1-200 (default 25)"),
 				Flag.optional,
@@ -267,13 +273,16 @@ const program = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				{
-					const result = yield* loadSqp({
-						stores: o.stores,
-						when: o.when,
-						products: Option.getOrUndefined(o.products),
-						timeUnit: Option.getOrUndefined(o.timeUnit),
-						keywordLimit: Option.getOrUndefined(o.keywordLimit),
-					}, sql);
+					const result = yield* loadSqp(
+						{
+							stores: o.stores,
+							when: o.when,
+							products: Option.getOrUndefined(o.products),
+							timeUnit: Option.getOrUndefined(o.timeUnit),
+							keywordLimit: Option.getOrUndefined(o.keywordLimit),
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -293,11 +302,14 @@ const program = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				{
-					const result = yield* loadRank({
-						stores: o.stores,
-						when: o.when,
-						products: Option.getOrUndefined(o.products),
-					}, sql);
+					const result = yield* loadRank(
+						{
+							stores: o.stores,
+							when: o.when,
+							products: Option.getOrUndefined(o.products),
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -322,14 +334,17 @@ const program = Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				{
 					const econRaw = Option.getOrUndefined(o.economics);
-					const result = yield* loadEconomics({
-						stores: o.stores,
-						when: o.when,
-						products: Option.getOrUndefined(o.products),
-						economics: econRaw
-							? (yield* Effect.fromResult(tryOrOperationError(() => JSON.parse(econRaw))))
-							: null,
-					}, sql);
+					const result = yield* loadEconomics(
+						{
+							stores: o.stores,
+							when: o.when,
+							products: Option.getOrUndefined(o.products),
+							economics: econRaw
+								? yield* Effect.fromResult(tryOrOperationError(() => JSON.parse(econRaw)))
+								: null,
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -354,20 +369,61 @@ const program = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
 				{
-					const result = yield* loadInventoryPacing({
-						stores: o.stores,
-						velocityDays: Option.getOrUndefined(o.velocityDays),
-						spendWindowDays: Option.getOrUndefined(o.spendWindowDays),
-						criticalDays: Option.getOrUndefined(o.criticalDays),
-						lowDays: Option.getOrUndefined(o.lowDays),
-						overstockDays: Option.getOrUndefined(o.overstockDays),
-						minSpendPerDay: Option.getOrUndefined(o.minSpendPerDay),
-						minVelocity: Option.getOrUndefined(o.minVelocity),
-					}, sql);
+					const result = yield* loadInventoryPacing(
+						{
+							stores: o.stores,
+							velocityDays: Option.getOrUndefined(o.velocityDays),
+							spendWindowDays: Option.getOrUndefined(o.spendWindowDays),
+							criticalDays: Option.getOrUndefined(o.criticalDays),
+							lowDays: Option.getOrUndefined(o.lowDays),
+							overstockDays: Option.getOrUndefined(o.overstockDays),
+							minSpendPerDay: Option.getOrUndefined(o.minSpendPerDay),
+							minVelocity: Option.getOrUndefined(o.minVelocity),
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
-	).pipe(Command.withDescription("Recommend ad pacing from inventory runway: pause/throttle/hold/ramp per family"));
+	).pipe(
+		Command.withDescription("Superseded by loadInventory. Recommend ad pacing from inventory runway, per family"),
+	);
+
+	const loadInventoryCommand = Command.make(
+		"loadInventory",
+		{
+			wsid: wsidOption,
+			stores: Flag.String("stores").pipe(
+				Flag.withDescription("Country, region (na, eu, fe), marketplaceId, '*', or {merchantId}-{scope}"),
+			),
+			products: Flag.String("products").pipe(
+				Flag.withDescription("Child or parent ASINs, family names, FNSKUs or seller SKUs, matched exactly"),
+				Flag.optional,
+			),
+			velocityDays: Flag.Int("velocity-days").pipe(
+				Flag.withDescription("Days of sales units per day is averaged over, 1-28 (default 7)"),
+				Flag.optional,
+			),
+			limit: Flag.Int("limit").pipe(
+				Flag.withDescription("Maximum rows in each collection, 1-1000 (default 250)"),
+				Flag.optional,
+			),
+		},
+		(o) =>
+			Effect.gen(function* () {
+				const sql = yield* resolveSql(o);
+				const result = yield* loadInventory(
+					{
+						stores: o.stores,
+						products: Option.getOrUndefined(o.products),
+						velocityDays: Option.getOrUndefined(o.velocityDays),
+						limit: Option.getOrUndefined(o.limit),
+					},
+					sql,
+				);
+				yield* Effect.fromResult(printJson(result));
+			}),
+	).pipe(Command.withDescription("Read current Amazon stock, sales velocity, runway and ad spend per product"));
 
 	const loadTflInventoryCommand = Command.make(
 		"loadTflInventory",
@@ -392,13 +448,16 @@ const program = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const sql = yield* resolveFeatureSql(o, TFL_INVENTORY_FEATURE);
 				{
-					const result = yield* loadTflInventory({
-						products: Option.getOrUndefined(o.products),
-						warehouses: Option.getOrUndefined(o.warehouses),
-						asOf: Option.getOrUndefined(o.asOf),
-						maxAvailable: Option.getOrUndefined(o.maxAvailable),
-						limit: Option.getOrUndefined(o.limit),
-					}, sql);
+					const result = yield* loadTflInventory(
+						{
+							products: Option.getOrUndefined(o.products),
+							warehouses: Option.getOrUndefined(o.warehouses),
+							asOf: Option.getOrUndefined(o.asOf),
+							maxAvailable: Option.getOrUndefined(o.maxAvailable),
+							limit: Option.getOrUndefined(o.limit),
+						},
+						sql,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -433,12 +492,15 @@ const program = Effect.gen(function* () {
 		(o) =>
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
-				const result = yield* loadAmazonFbaStockouts({
-					stores: o.stores,
-					when: Option.getOrUndefined(o.when),
-					products: Option.getOrUndefined(o.products),
-					limit: Option.getOrUndefined(o.limit),
-				}, sql);
+				const result = yield* loadAmazonFbaStockouts(
+					{
+						stores: o.stores,
+						when: Option.getOrUndefined(o.when),
+						products: Option.getOrUndefined(o.products),
+						limit: Option.getOrUndefined(o.limit),
+					},
+					sql,
+				);
 				yield* Effect.fromResult(printJson(result));
 			}),
 	).pipe(Command.withDescription("Read FBA stockout episodes per merchant, marketplace and FNSKU"));
@@ -474,31 +536,31 @@ const program = Effect.gen(function* () {
 		(o) =>
 			Effect.gen(function* () {
 				const sql = yield* resolveSql(o);
-				const result = yield* loadProductsTool.run({
-					level: o.level,
-					stores: Option.getOrUndefined(o.stores),
-					products: Option.getOrUndefined(o.products),
-					search: Option.getOrUndefined(o.search),
-					columns: Option.getOrUndefined(o.columns),
-					includeUnassigned: o.includeUnassigned,
-					limit: Option.getOrUndefined(o.limit),
-					offset: Option.getOrUndefined(o.offset),
-				}, sql);
+				const result = yield* loadProductsTool.run(
+					{
+						level: o.level,
+						stores: Option.getOrUndefined(o.stores),
+						products: Option.getOrUndefined(o.products),
+						search: Option.getOrUndefined(o.search),
+						columns: Option.getOrUndefined(o.columns),
+						includeUnassigned: o.includeUnassigned,
+						limit: Option.getOrUndefined(o.limit),
+						offset: Option.getOrUndefined(o.offset),
+					},
+					sql,
+				);
 				yield* Effect.fromResult(printJson(result));
 			}),
 	).pipe(Command.withDescription("Discover product families, parent ASINs, ASINs and seller SKUs"));
 
-	const listTablesCommand = Command.make(
-		"listTables",
-		{ wsid: wsidOption },
-		(o) =>
-			Effect.gen(function* () {
-				const sql = yield* resolveFeatureSql(o, SQL_FEATURE);
-				{
-					const result = yield* listTables(sql);
-					yield* Effect.fromResult(printJson(result));
-				}
-			}),
+	const listTablesCommand = Command.make("listTables", { wsid: wsidOption }, (o) =>
+		Effect.gen(function* () {
+			const sql = yield* resolveFeatureSql(o, SQL_FEATURE);
+			{
+				const result = yield* listTables(sql);
+				yield* Effect.fromResult(printJson(result));
+			}
+		}),
 	).pipe(Command.withDescription("List the tables and views in the workspace's own schema"));
 
 	const describeTableCommand = Command.make(
@@ -564,6 +626,7 @@ const program = Effect.gen(function* () {
 			loadSqpCommand,
 			loadRankCommand,
 			loadEconomicsCommand,
+			loadInventoryCommand,
 			loadTflInventoryCommand,
 			loadAmazonFbaStockoutsCommand,
 			loadProductsCommand,
@@ -581,9 +644,4 @@ const program = Effect.gen(function* () {
 	return yield* cli(process.argv.slice(2));
 }).pipe(Effect.scoped);
 
-program.pipe(
-	Effect.provide(NodeServices.layer),
-	withEnvConfigProvider,
-	withLogfmtLogger,
-	NodeRuntime.runMain,
-);
+program.pipe(Effect.provide(NodeServices.layer), withEnvConfigProvider, withLogfmtLogger, NodeRuntime.runMain);

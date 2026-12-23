@@ -18,7 +18,8 @@ const inputSchema = {
 		},
 		when: {
 			type: "string",
-			description: "ISO 8601 interval or duration: '2026-04-13/2026-04-19', 'P7D', 'P4W/2026-04-19'. Both ends " +
+			description:
+				"ISO 8601 interval or duration: '2026-04-13/2026-04-19', 'P7D', 'P4W/2026-04-19'. Both ends " +
 				"are inclusive. A bare duration ends at the latest day that every requested store with recent Sales & " +
 				"Traffic data has reported in full (at least half its usual row count). Required.",
 		},

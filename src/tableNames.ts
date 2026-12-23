@@ -53,8 +53,7 @@ export const SUPPORTED_TABLE_NAME_RULE =
 const KYSELY_MIGRATION_FRAGMENT = "kysely_migration";
 
 /** The hiding rule in one line. Quote this in tool descriptions; do not restate it. */
-export const HIDDEN_BOOKKEEPING_TABLE_NAME_RULE =
-	`A migration bookkeeping table is one whose name contains "${KYSELY_MIGRATION_FRAGMENT}" in any letter case.`;
+export const HIDDEN_BOOKKEEPING_TABLE_NAME_RULE = `A migration bookkeeping table is one whose name contains "${KYSELY_MIGRATION_FRAGMENT}" in any letter case.`;
 
 /** Does this MCP support `value` as a table name? See `SUPPORTED_TABLE_NAME_RULE`. */
 export function isSupportedTableName(value: string): boolean {

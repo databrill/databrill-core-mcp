@@ -9,7 +9,7 @@
  */
 export const AMAZON_REGIONS = ["EU", "FE", "NA"] as const;
 
-export type AmazonRegion = typeof AMAZON_REGIONS[number];
+export type AmazonRegion = (typeof AMAZON_REGIONS)[number];
 
 export interface AmazonRegionInfo {
 	readonly baseUrlAdApi: string;
@@ -85,10 +85,9 @@ export const regionInfoMap: { readonly [region in AmazonRegion]: AmazonRegionInf
  * reverse direction is a defect, guarded by the test in
  * `libs/amazon/src/amazonConstants_marketplaces.test.ts`. That guard has to live under `libs/`
  * because it reads `amazonMarketplaceApiInfos`, and `shared/` must never import from `libs/`:
- * the dependency direction is `libs/` -> `shared/`, one way. `core-utils-shared` is a
- * published package (see its `deno.json` exports) that the frontend consumes as
- * `@databrill/core-utils-shared/…`, and the frontend's import map has no `@/libs/` mapping at
- * all — that alias is defined only in `services/deno.json`. So a `@/libs/…` import added here
+ * the dependency direction is `libs/` -> `shared/`, one way. The frontend consumes
+ * `core-utils-shared` as `@databrill/core-utils-shared/…`, and the frontend's `tsconfig.json` has no `@/libs/` alias at
+ * all — that alias is defined only in `services/tsconfig.json`. So a `@/libs/…` import added here
  * does not merely bend a convention, it fails to resolve in the frontend build.
  */
 export const marketplaceInfos: readonly AmazonMarketplaceInfo[] = [
@@ -402,7 +401,7 @@ export const AMAZON_COUNTRY_CODES = [
 	"ZA",
 ] as const;
 
-export type AmazonCountryCode = typeof AMAZON_COUNTRY_CODES[number];
+export type AmazonCountryCode = (typeof AMAZON_COUNTRY_CODES)[number];
 
 const amazonCountryCodeSet: ReadonlySet<string> = new Set(AMAZON_COUNTRY_CODES);
 
@@ -418,12 +417,7 @@ export function isAmazonCountryCode(value: string): value is AmazonCountryCode {
 
 export const countryCodeToMarketplaceInfo: {
 	readonly [countryCode: string]: AmazonMarketplaceInfo;
-} = Object
-	.fromEntries(
-		marketplaceInfos.map((
-			country,
-		) => [country.countryCode.toUpperCase(), country]),
-	);
+} = Object.fromEntries(marketplaceInfos.map((country) => [country.countryCode.toUpperCase(), country]));
 
 /**
  * A country code as the platform spells it: trimmed, upper case, and with the
@@ -450,12 +444,11 @@ export function canonicalCountryCode(code: string): string {
  */
 export const marketplaceIdToMarketplaceInfo: {
 	readonly [marketplaceId: string]: AmazonMarketplaceInfo;
-} = Object
-	.fromEntries(
-		marketplaceInfos
-			.filter((info) => info.countryCode !== "UK") // Avoid duplicate for UK/GB
-			.map((country) => [country.marketplaceId, country]),
-	);
+} = Object.fromEntries(
+	marketplaceInfos
+		.filter((info) => info.countryCode !== "UK") // Avoid duplicate for UK/GB
+		.map((country) => [country.marketplaceId, country]),
+);
 
 /**
  * Maps sales channel names (lowercase) to marketplace IDs.

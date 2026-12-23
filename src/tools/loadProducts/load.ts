@@ -44,12 +44,13 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 		if (!Number.isSafeInteger(offset) || offset < 0) {
 			return yield* Effect.fail(new Error("offset must be a non-negative safe integer"));
 		}
-		const relations = yield* tryPromiseOrOperationError(() =>
-			sql<{ name: string; present: boolean }[]>`
+		const relations = yield* tryPromiseOrOperationError(
+			() =>
+				sql<{ name: string; present: boolean }[]>`
 			SELECT name, to_regclass(quote_ident(name)) IS NOT NULL AS present FROM unnest(${[
 				...TABLES,
 			]}::text[]) AS name
-		`
+		`,
 		);
 		const present = new Set(relations.filter((row) => row.present).map((row) => row.name));
 		const missingTables = TABLES.filter((table) => !present.has(table));
@@ -74,13 +75,13 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 		if (TABLES.slice(0, 4).some((table) => !present.has(table))) {
 			return { meta, data: [] };
 		}
-		const storeSpec = level === "family" ? "*" : params.stores ?? "*";
+		const storeSpec = level === "family" ? "*" : (params.stores ?? "*");
 		const stores = yield* resolveStores(storeSpec, sql).pipe(
 			Effect.catch((error) =>
 				storeSpec === "*" &&
-					error.message === "No stores resolved (no active merchant sells in the requested marketplace[s])"
+				error.message === "No stores resolved (no active merchant sells in the requested marketplace[s])"
 					? Effect.succeed([])
-					: Effect.fail(error)
+					: Effect.fail(error),
 			),
 		);
 		const countries = [...new Set(stores.map((store) => store.countryCode))];
@@ -92,20 +93,22 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 		}));
 		const products = params.products ? yield* resolveProductsForStores(params.products, sql, stores) : null;
 		const selected: { readonly country: string | null; readonly asin: string }[] = stores.flatMap((store) =>
-			[...(products?.get(store.marketplaceId) ?? [])].map((asin) => ({ country: store.countryCode, asin }))
+			[...(products?.get(store.marketplaceId) ?? [])].map((asin) => ({ country: store.countryCode, asin })),
 		);
 		if (stores.length === 0 && params.products) {
 			const configured = yield* resolveProducts(params.products, sql, { country: null });
 			selected.push(...configured.map((asin) => ({ country: null, asin })));
 		}
 		const search = params.search?.toLowerCase() ?? "";
-		const ontology = present.has("brand_config_ontology_category") && present.has("brand_config_ontology_variant")
-			? yield* tryPromiseOrOperationError(() =>
-				sql<{ populated: boolean }[]>`
+		const ontology =
+			present.has("brand_config_ontology_category") && present.has("brand_config_ontology_variant")
+				? yield* tryPromiseOrOperationError(
+						() =>
+							sql<{ populated: boolean }[]>`
 				SELECT EXISTS(SELECT 1 FROM brand_config_ontology_category) AND
-				EXISTS(SELECT 1 FROM brand_config_ontology_variant) AS populated`
-			)
-			: [];
+				EXISTS(SELECT 1 FROM brand_config_ontology_variant) AS populated`,
+					)
+				: [];
 		const query = buildRows(level, sql, products !== null);
 		// Look up only the current ASIN/country when its catalog parent is missing.
 		const fallback = present.has("amzreport_SALES_AND_TRAFFIC__skuByDay")
@@ -117,12 +120,15 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 					AND t."parentAsin" <> ''
 				ORDER BY t.date DESC, s.merchant COLLATE "C", t.sku COLLATE "C" LIMIT 1`
 			: sql`SELECT NULL::text AS parent WHERE false`;
-		const [result] = yield* tryPromiseOrOperationError(() =>
-			sql<{
-				total: number;
-				unassigned: number;
-				data: Record<string, unknown>[];
-			}[]>`
+		const [result] = yield* tryPromiseOrOperationError(
+			() =>
+				sql<
+					{
+						total: number;
+						unassigned: number;
+						data: Record<string, unknown>[];
+					}[]
+				>`
 			WITH scope AS (SELECT * FROM jsonb_to_recordset(${sql.json(scope)})
 				AS s(merchant text, marketplace text, country text, rank int)),
 			catalog AS (
@@ -153,9 +159,9 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 				FROM identifiers i LEFT JOIN catalog c ON c.asin = i.asin AND c.country = i.country
 				LEFT JOIN LATERAL (${fallback}) f ON true
 				LEFT JOIN brand_config_amazon_asin a ON a.asin = i.asin
-				WHERE (${products === null} OR EXISTS (SELECT 1 FROM jsonb_to_recordset(${
-				sql.json(selected)
-			}) AS p(country text, asin text)
+				WHERE (${products === null} OR EXISTS (SELECT 1 FROM jsonb_to_recordset(${sql.json(
+					selected,
+				)}) AS p(country text, asin text)
 WHERE p.asin = i.asin AND (i.country IS NULL OR p.country = i.country)))
 			),
 			visible_children AS (SELECT * FROM children WHERE ${
@@ -169,14 +175,14 @@ WHERE p.asin = i.asin AND (i.country IS NULL OR p.country = i.country)))
 			page AS (SELECT * FROM included ORDER BY key1 COLLATE "C", key2 COLLATE "C", key3 COLLATE "C" LIMIT ${limit} OFFSET ${offset})
 			SELECT (SELECT count(*)::int FROM included) AS total,
 				${
-				(level === "sku" || level === "asin")
-					? sql`(SELECT count(*)::int FROM matched WHERE "isUnassigned")`
-					: sql`(
+					level === "sku" || level === "asin"
+						? sql`(SELECT count(*)::int FROM matched WHERE "isUnassigned")`
+						: sql`(
 					SELECT count(DISTINCT asin)::int FROM children WHERE family IS NULL AND
 					(${search} = '' OR strpos(lower(coalesce(title, '')), ${search}) > 0))`
-			} AS unassigned,
+				} AS unassigned,
 				coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY key1 COLLATE "C", key2 COLLATE "C", key3 COLLATE "C") FROM page), '[]'::jsonb) AS data
-		`
+		`,
 		);
 		const fullMeta = {
 			...meta,
@@ -196,7 +202,7 @@ WHERE p.asin = i.asin AND (i.country IS NULL OR p.country = i.country)))
 			envelopeReserveBytes: reserve,
 		});
 		const projected = (result?.data ?? []).map((row) =>
-			Object.fromEntries(columns.map((column) => [column, row[column] ?? null]))
+			Object.fromEntries(columns.map((column) => [column, row[column] ?? null])),
 		);
 		yield* Effect.fromResult(accumulator.add(projected));
 		const data = accumulator.rows();

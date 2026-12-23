@@ -10,7 +10,8 @@ const inputSchema = {
 	properties: {
 		sql: {
 			type: "string",
-			description: "Exactly ONE SQL statement. Stacked statements are rejected by Postgres. The write role is " +
+			description:
+				"Exactly ONE SQL statement. Stacked statements are rejected by Postgres. The write role is " +
 				"granted on this workspace's configuration tables only; anything else fails with a " +
 				"privilege error and nothing is written.",
 		},
@@ -28,7 +29,8 @@ export const writeSqlTool = {
 	// `sqlWrite`, not `sql`: this tool is announced independently of the read tools.
 	feature: SQL_WRITE_FEATURE,
 	access: "write" as const,
-	description: "Run one write statement against this workspace's brand configuration tables (the brand_config_* " +
+	description:
+		"Run one write statement against this workspace's brand configuration tables (the brand_config_* " +
 		"tables: product families, ASIN-to-family and SKU mapping, the ontology, effective-dated attributes, and " +
 		"search-term categories and rules, and spend aims). " +
 		"The statement commits " +

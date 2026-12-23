@@ -15,10 +15,10 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Number as EffectNumber,
 	Exit,
 	type Fiber,
 	Logger,
-	Number as EffectNumber,
 	Option,
 	Random,
 	Schema,
@@ -115,7 +115,7 @@ function makeEnvConfigProvider(): ConfigProvider.ConfigProvider {
 		Effect.sync(() => {
 			const value = readEnvironmentVariable(path.join("_"));
 			return value === undefined ? undefined : ConfigProvider.makeValue(value);
-		})
+		}),
 	);
 }
 
@@ -172,7 +172,7 @@ export function causeToRejection<E>(cause: Cause.Cause<E>): unknown {
  * @returns The failures; empty when there are none
  */
 export function causeFailures<E>(cause: Cause.Cause<E>): readonly E[] {
-	return cause.reasons.flatMap((reason) => Cause.isFailReason(reason) ? [reason.error] : []);
+	return cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? [reason.error] : []));
 }
 
 /**
@@ -182,7 +182,7 @@ export function causeFailures<E>(cause: Cause.Cause<E>): readonly E[] {
  * @returns The defects; empty when there are none
  */
 export function causeDefects<E>(cause: Cause.Cause<E>): readonly unknown[] {
-	return cause.reasons.flatMap((reason) => Cause.isDieReason(reason) ? [reason.defect] : []);
+	return cause.reasons.flatMap((reason) => (Cause.isDieReason(reason) ? [reason.defect] : []));
 }
 
 /**
@@ -283,7 +283,7 @@ export function formatSchemaIssues(
 	error: Schema.SchemaError,
 ): readonly { readonly path: readonly PropertyKey[]; readonly message: string }[] {
 	return SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => ({
-		path: (issue.path ?? []).map((part) => typeof part === "object" ? part.key : part),
+		path: (issue.path ?? []).map((part) => (typeof part === "object" ? part.key : part)),
 		message: issue.message,
 	}));
 }
@@ -307,23 +307,25 @@ export function formatSchemaError(error: Schema.SchemaError): string {
  * `"Infinity"` and `"-Infinity"` decode to those values; anything else goes through `Number()`. Effect's
  * `Schema.NumberFromString` decodes `""` to `0` and `"abc"` to `NaN`; this one refuses both.
  */
-export const StrictNumberFromString: Schema.decodeTo<Schema.Number, Schema.String> = /* @__PURE__ */ Schema.String
-	.pipe(
-		/* @__PURE__ */ Schema.decodeTo(Schema.Number, {
-			decode: /* @__PURE__ */ SchemaGetter.transformEffect<number, string>((input) =>
-				Option.match(EffectNumber.parse(input), {
-					onNone: () =>
-						Effect.fail(
-							new SchemaIssue.InvalidValue({
+export const StrictNumberFromString: Schema.decodeTo<Schema.Number, Schema.String> = /* @__PURE__ */ Schema.String.pipe(
+	/* @__PURE__ */ Schema.decodeTo(Schema.Number, {
+		decode: /* @__PURE__ */ SchemaGetter.transformEffect<number, string>((input) =>
+			Option.match(EffectNumber.parse(input), {
+				onNone: () =>
+					Effect.fail(
+						new SchemaIssue.InvalidValue(
+							{
 								message: `Unable to decode ${JSON.stringify(input)} into a number`,
-							}, input),
+							},
+							input,
 						),
-					onSome: (value) => Effect.succeed(value),
-				})
-			),
-			encode: /* @__PURE__ */ SchemaGetter.transform<string, number>((value) => String(value)),
-		}),
-	);
+					),
+				onSome: (value) => Effect.succeed(value),
+			}),
+		),
+		encode: /* @__PURE__ */ SchemaGetter.transform<string, number>((value) => String(value)),
+	}),
+);
 
 /**
  * A `Schema.Struct` of `fields` that refuses an input with an own key it does not declare, checked on the input
@@ -350,9 +352,9 @@ function checkOwnKeys(input: unknown, allowed: ReadonlySet<PropertyKey>): true |
 	if (unexpected.length === 0) {
 		return true;
 	}
-	return `unexpected key ${unexpected.map(String).join(", ")}; expected one of ${
-		[...allowed].map(String).join(", ")
-	}`;
+	return `unexpected key ${unexpected.map(String).join(", ")}; expected one of ${[...allowed]
+		.map(String)
+		.join(", ")}`;
 }
 
 // ============================================================================

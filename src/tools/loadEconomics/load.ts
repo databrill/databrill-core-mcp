@@ -53,29 +53,31 @@ export function loadEconomics(
 			sql,
 		);
 
-		const rollup: AdvertisedAsinRollup[] = ads.data.map((r) => {
-			const spend = Number(r["spend"] ?? 0);
-			const clicks = Number(r["clicks"] ?? 0);
-			const units = Number(r["units"] ?? 0);
-			const purchases = Number(r["purchases"]);
-			const revenue = Number(r["revenue"] ?? 0);
-			return {
-				asin: String(r["asin"] ?? ""),
-				totalSpend: round2(spend),
-				totalDirectOrders: purchases,
-				totalDirectUnits: units,
-				totalDirectRev: round2(revenue),
-				totalHaloRevIn: Number(r["revenueHaloIn"]),
-				totalHaloRevOut: Number(r["revenueHaloOut"]),
-				totalHaloUnitsIn: Number(r["unitsHaloIn"]),
-				totalHaloUnitsOut: Number(r["unitsHaloOut"]),
-				avgCpc: clicks > 0 ? round2(spend / clicks) : 0,
-				avgCr: round2((calcAdConversionRate({ purchases, clicks }) ?? 0) * 100),
-				avgUnitsPerClickPct: clicks > 0 ? round2((units / clicks) * 100) : 0,
-				avgAcos: revenue > 0 ? round2((spend / revenue) * 100) : 0,
-				avgRoas: spend > 0 ? round2(revenue / spend) : 0,
-			};
-		}).sort((a, b) => b.totalSpend - a.totalSpend);
+		const rollup: AdvertisedAsinRollup[] = ads.data
+			.map((r) => {
+				const spend = Number(r["spend"] ?? 0);
+				const clicks = Number(r["clicks"] ?? 0);
+				const units = Number(r["units"] ?? 0);
+				const purchases = Number(r["purchases"]);
+				const revenue = Number(r["revenue"] ?? 0);
+				return {
+					asin: String(r["asin"] ?? ""),
+					totalSpend: round2(spend),
+					totalDirectOrders: purchases,
+					totalDirectUnits: units,
+					totalDirectRev: round2(revenue),
+					totalHaloRevIn: Number(r["revenueHaloIn"]),
+					totalHaloRevOut: Number(r["revenueHaloOut"]),
+					totalHaloUnitsIn: Number(r["unitsHaloIn"]),
+					totalHaloUnitsOut: Number(r["unitsHaloOut"]),
+					avgCpc: clicks > 0 ? round2(spend / clicks) : 0,
+					avgCr: round2((calcAdConversionRate({ purchases, clicks }) ?? 0) * 100),
+					avgUnitsPerClickPct: clicks > 0 ? round2((units / clicks) * 100) : 0,
+					avgAcos: revenue > 0 ? round2((spend / revenue) * 100) : 0,
+					avgRoas: spend > 0 ? round2(revenue / spend) : 0,
+				};
+			})
+			.sort((a, b) => b.totalSpend - a.totalSpend);
 
 		const economics = computeEconomics(rollup, params.economics ?? null);
 

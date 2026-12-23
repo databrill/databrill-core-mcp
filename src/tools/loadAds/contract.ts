@@ -20,20 +20,22 @@ const inputSchema = {
 		},
 		when: {
 			type: "string",
-			description: "ISO 8601 interval or duration: '2026-04-13/2026-04-19', 'P7D', 'P4W/2026-04-19'. Both ends " +
+			description:
+				"ISO 8601 interval or duration: '2026-04-13/2026-04-19', 'P7D', 'P4W/2026-04-19'. Both ends " +
 				"are inclusive. A bare duration ends at the latest date with advertising data in the database. " +
 				"Required.",
 		},
 		groupBy: {
 			type: "string",
-			description: `Comma-separated dimensions: ${
-				VALID_GROUP_BY.join(", ")
-			}. Required. Use 'store' for no specific breakdown. 'target' also returns targetMatchType and requires a products or campaignName filter.`,
+			description: `Comma-separated dimensions: ${VALID_GROUP_BY.join(
+				", ",
+			)}. Required. Use 'store' for no specific breakdown. 'target' also returns targetMatchType and requires a products or campaignName filter.`,
 		},
 		timeUnit: {
 			type: "string",
 			enum: [...VALID_TIME_UNITS],
-			description: "Optional time bucket: DAY, WEEK (Monday to Sunday), MONTH, QUARTER or YEAR. Each row then " +
+			description:
+				"Optional time bucket: DAY, WEEK (Monday to Sunday), MONTH, QUARTER or YEAR. Each row then " +
 				"carries its bucket's calendar dateFirst and dateLast, so the first and last buckets can name dates " +
 				"outside the window when it does not align to the bucket. Omit for one row per group over the whole " +
 				"window.",
@@ -47,7 +49,8 @@ const inputSchema = {
 		},
 		filter: {
 			type: "string",
-			description: "Optional exact campaign-name filter, written 'campaignName:=:<name>'. campaignName is the " +
+			description:
+				"Optional exact campaign-name filter, written 'campaignName:=:<name>'. campaignName is the " +
 				"only field and '=' the only operator; the name must match exactly, including letter case, and may " +
 				"itself contain ':'. Any other field or operator is rejected.",
 		},

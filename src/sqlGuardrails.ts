@@ -323,8 +323,10 @@ export function truncationNotice(
 	keptRowCount: number,
 ): string | null {
 	if (truncatedBy === "rows") {
-		return `Truncated at the ${budget.rowLimit}-row cap: more rows match. ` +
-			`Narrow the query, aggregate, or raise limit (maximum ${MAX_ROW_LIMIT}).`;
+		return (
+			`Truncated at the ${budget.rowLimit}-row cap: more rows match. ` +
+			`Narrow the query, aggregate, or raise limit (maximum ${MAX_ROW_LIMIT}).`
+		);
 	}
 	if (truncatedBy === "bytes") {
 		if (keptRowCount === 0) {
@@ -332,14 +334,18 @@ export function truncationNotice(
 			// instance is `EXPLAIN (FORMAT JSON)`, whose entire plan is one row —
 			// for which the generic "select fewer or narrower columns" advice below
 			// names nothing the caller can actually do.
-			return `The first row alone exceeded the ${budget.byteLimit}-byte cap on the compact JSON ` +
+			return (
+				`The first row alone exceeded the ${budget.byteLimit}-byte cap on the compact JSON ` +
 				"result (metadata included), so no rows are returned. Project fewer or narrower " +
 				"columns from that one row, or — for a query plan — use EXPLAIN without FORMAT JSON, " +
-				"which returns one row per plan line.";
+				"which returns one row per plan line."
+			);
 		}
-		return `Truncated at the ${budget.byteLimit}-byte cap on the compact JSON result (metadata ` +
+		return (
+			`Truncated at the ${budget.byteLimit}-byte cap on the compact JSON result (metadata ` +
 			`included) before the ${budget.rowLimit}-row cap: more rows match. ` +
-			"Select fewer or narrower columns.";
+			"Select fewer or narrower columns."
+		);
 	}
 	return null;
 }
@@ -366,21 +372,32 @@ export function writeTruncationNotice(
 	if (truncatedBy === null) {
 		return null;
 	}
-	const ran = "The statement ran and committed in full; the cap bounds only what was returned. " +
+	const ran =
+		"The statement ran and committed in full; the cap bounds only what was returned. " +
 		"Do NOT re-run it, which would repeat the write. ";
 	if (truncatedBy === "rows") {
-		return `Truncated at the ${budget.rowLimit}-row cap: the statement returned more rows than are ` +
-			`shown, and meta.rowsAffected is how many. ` + ran + "Read the rest with executeSql.";
+		return (
+			`Truncated at the ${budget.rowLimit}-row cap: the statement returned more rows than are ` +
+			`shown, and meta.rowsAffected is how many. ` +
+			ran +
+			"Read the rest with executeSql."
+		);
 	}
 	if (keptRowCount === 0) {
-		return `The first row alone exceeded the ${budget.byteLimit}-byte cap on the compact JSON result ` +
-			"(metadata included), so no rows are returned. " + ran +
-			"Read that row with executeSql, projecting fewer or narrower columns.";
+		return (
+			`The first row alone exceeded the ${budget.byteLimit}-byte cap on the compact JSON result ` +
+			"(metadata included), so no rows are returned. " +
+			ran +
+			"Read that row with executeSql, projecting fewer or narrower columns."
+		);
 	}
-	return `Truncated at the ${budget.byteLimit}-byte cap on the compact JSON result (metadata included) ` +
+	return (
+		`Truncated at the ${budget.byteLimit}-byte cap on the compact JSON result (metadata included) ` +
 		`before the ${budget.rowLimit}-row cap: the statement returned more rows than are shown, and ` +
-		"meta.rowsAffected is how many. " + ran +
-		"Read the rest with executeSql, selecting fewer or narrower columns.";
+		"meta.rowsAffected is how many. " +
+		ran +
+		"Read the rest with executeSql, selecting fewer or narrower columns."
+	);
 }
 
 /**
@@ -448,9 +465,7 @@ export function statementTimeoutStatement(): Result.Result<string, Error> {
  * this module has no simple-protocol call site at all.
  */
 function executeUnit(tx: TransactionSql, statement: string): Effect.Effect<void, Error> {
-	return Effect.asVoid(
-		tryPromiseOrOperationError(() => tx.unsafe<SqlRow[]>(statement).cursor(1, () => {})),
-	);
+	return Effect.asVoid(tryPromiseOrOperationError(() => tx.unsafe<SqlRow[]>(statement).cursor(1, () => {})));
 }
 
 /**
@@ -493,7 +508,8 @@ export function withReadTransaction<T, E, R>(
 			yield* assertIdentity(tx, hooks);
 			yield* executeUnit(tx, yield* Effect.fromResult(statementTimeoutStatement()));
 			return yield* body(tx);
-		})).pipe(Effect.mapError(redactedError));
+		}),
+	).pipe(Effect.mapError(redactedError));
 }
 
 /**
@@ -578,7 +594,7 @@ export function runReadStatement(
 					// `Close(portal)` path the async iterator's `return()` used, so stopping at
 					// a cap is unchanged in timing and in chunk granularity.
 					return sql.CLOSE;
-				})
+				}),
 			);
 			// postgres.js hands the LAST partial chunk to the cursor callback only when the
 			// command tag carries a row count (`connection.js:611-614`, `result.count &&
@@ -599,7 +615,8 @@ export function runReadStatement(
 				yield* Effect.fromResult(accumulator.add(residualRows(final, delivered)));
 			}
 			return { command: commandTag(final), rows: accumulator.rows(), truncatedBy: accumulator.truncatedBy() };
-		}));
+		}),
+	);
 }
 
 /**
@@ -677,7 +694,7 @@ export function runWriteStatement(
 					// ignored deliberately: it says "stop KEEPING", not "stop reading".
 					Result.getOrThrowWith(accumulator.add(chunk), (error) => error);
 					return undefined;
-				})
+				}),
 			);
 			// The identical lost-last-chunk defect and the identical double-count hazard
 			// as the read path: see `runReadStatement` for the mechanism, for why the
@@ -698,5 +715,6 @@ export function runWriteStatement(
 				rows: accumulator.rows(),
 				truncatedBy: accumulator.truncatedBy(),
 			};
-		})).pipe(Effect.mapError(redactedError));
+		}),
+	).pipe(Effect.mapError(redactedError));
 }

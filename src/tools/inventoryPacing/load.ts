@@ -55,14 +55,15 @@ function decide(
 	const base = decideBand(row, c);
 	if (
 		(base.action === "ramp" || base.action === "hold") &&
-		row.worstAsinRunway != null && row.worstAsinRunway <= c.criticalDays
+		row.worstAsinRunway != null &&
+		row.worstAsinRunway <= c.criticalDays
 	) {
 		return {
 			...base,
 			severity: base.severity === "low" ? "medium" : base.severity,
-			rationale: `${base.rationale} Caveat: variant ${row.worstAsinLabel} (${row.worstAsin}) is at ${
-				Math.round(row.worstAsinRunway)
-			}d — restock it or exclude it from targeting; don't push spend onto an out-of-stock child.`,
+			rationale: `${base.rationale} Caveat: variant ${row.worstAsinLabel} (${row.worstAsin}) is at ${Math.round(
+				row.worstAsinRunway,
+			)}d — restock it or exclude it from targeting; don't push spend onto an out-of-stock child.`,
 		};
 	}
 	return base;
@@ -82,17 +83,16 @@ function decideBand(
 	const { runwayDays, runwayWithInboundDays, velocityPerDay, adSpendPerDay, inbound } = row;
 	const spendActive = adSpendPerDay >= c.minSpendPerDay;
 	const restockRelieves = runwayWithInboundDays != null && runwayWithInboundDays > c.lowDays && inbound > 0;
-	const inboundNote = inbound > 0
-		? ` Inbound ${inbound} extends to ~${runwayWithInboundDays ?? "n/a"}d.`
-		: " No inbound on the way.";
+	const inboundNote =
+		inbound > 0 ? ` Inbound ${inbound} extends to ~${runwayWithInboundDays ?? "n/a"}d.` : " No inbound on the way.";
 
 	if (velocityPerDay < c.minVelocity || runwayDays == null) {
 		return {
 			action: "hold",
 			severity: "low",
-			rationale: `Sells ${
-				velocityPerDay.toFixed(2)
-			} units/day — too slow to estimate a meaningful runway; pacing not inventory-driven here.`,
+			rationale: `Sells ${velocityPerDay.toFixed(
+				2,
+			)} units/day — too slow to estimate a meaningful runway; pacing not inventory-driven here.`,
 		};
 	}
 
@@ -101,11 +101,11 @@ function decideBand(
 			return {
 				action: "pause",
 				severity: "high",
-				rationale: `Runway ${Math.round(runwayDays)}d (≤ ${c.criticalDays}d critical) at ${
-					velocityPerDay.toFixed(1)
-				} units/day; ad spend ${
-					adSpendPerDay.toFixed(2)
-				}/day is paying to accelerate an imminent stockout — pause or cut hard.${inboundNote}`,
+				rationale: `Runway ${Math.round(runwayDays)}d (≤ ${c.criticalDays}d critical) at ${velocityPerDay.toFixed(
+					1,
+				)} units/day; ad spend ${adSpendPerDay.toFixed(
+					2,
+				)}/day is paying to accelerate an imminent stockout — pause or cut hard.${inboundNote}`,
 			};
 		}
 		if (spendActive && restockRelieves) {
@@ -120,9 +120,9 @@ function decideBand(
 		return {
 			action: "hold",
 			severity: "low",
-			rationale: `Runway ${Math.round(runwayDays)}d is critical but ad spend is ${
-				adSpendPerDay.toFixed(2)
-			}/day (little to cut).${inboundNote}`,
+			rationale: `Runway ${Math.round(runwayDays)}d is critical but ad spend is ${adSpendPerDay.toFixed(
+				2,
+			)}/day (little to cut).${inboundNote}`,
 		};
 	}
 
@@ -131,9 +131,9 @@ function decideBand(
 			return {
 				action: "throttle",
 				severity: "medium",
-				rationale: `Runway ${Math.round(runwayDays)}d (≤ ${c.lowDays}d low); reduce spend (now ${
-					adSpendPerDay.toFixed(2)
-				}/day) to stretch stock until restock.${inboundNote}`,
+				rationale: `Runway ${Math.round(runwayDays)}d (≤ ${c.lowDays}d low); reduce spend (now ${adSpendPerDay.toFixed(
+					2,
+				)}/day) to stretch stock until restock.${inboundNote}`,
 			};
 		}
 		return {
@@ -149,11 +149,11 @@ function decideBand(
 		return {
 			action: "ramp",
 			severity: runwayDays >= c.overstockDays * 2 ? "high" : "medium",
-			rationale: `Runway ${
-				Math.round(runwayDays)
-			}d (≥ ${c.overstockDays}d overstock; long-term storage-fee risk) at ${
-				velocityPerDay.toFixed(1)
-			} units/day; ad spend is ${adSpendPerDay.toFixed(2)}/day${
+			rationale: `Runway ${Math.round(
+				runwayDays,
+			)}d (≥ ${c.overstockDays}d overstock; long-term storage-fee risk) at ${velocityPerDay.toFixed(
+				1,
+			)} units/day; ad spend is ${adSpendPerDay.toFixed(2)}/day${
 				row.tacos != null ? `, TACoS ${(row.tacos * 100).toFixed(1)}%` : ""
 			} — push spend/deals to sell down.`,
 		};
@@ -222,7 +222,7 @@ export function loadInventoryPacing(
 		}
 
 		const merchantIds = [...new Set(stores.map((s) => s.merchantId))];
-		const since = sinceDaysAgo(config.spendWindowDays);
+		const since = yield* sinceDaysAgo(config.spendWindowDays);
 		const familyWindow = yield* loadFamilyWindow(sql, merchantIds, since);
 		const adByKey = groupByWith(
 			familyWindow,
@@ -283,9 +283,9 @@ export function loadInventoryPacing(
 			});
 		}
 
-		out.sort((a, b) =>
-			actionRank[a.action] - actionRank[b.action] ||
-			(a.runwayDays ?? Infinity) - (b.runwayDays ?? Infinity)
+		out.sort(
+			(a, b) =>
+				actionRank[a.action] - actionRank[b.action] || (a.runwayDays ?? Infinity) - (b.runwayDays ?? Infinity),
 		);
 
 		return {

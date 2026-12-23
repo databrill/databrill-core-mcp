@@ -11,7 +11,8 @@ const inputSchema = {
 		},
 		when: {
 			type: "string",
-			description: "ISO interval, or a duration ending on the latest local today of the selected stores' " +
+			description:
+				"ISO interval, or a duration ending on the latest local today of the selected stores' " +
 				"marketplaces. Default: the last 90 days. A range ending after that day, or reversed, is refused.",
 		},
 		products: {
@@ -43,7 +44,8 @@ function parseParams(args: Record<string, unknown>): LoadAmazonFbaStockoutsParam
 
 export const loadAmazonFbaStockoutsTool = {
 	name: "loadAmazonFbaStockouts",
-	description: "When did a product run out of FBA stock, and did it come back: stockout episodes per merchant, " +
+	description:
+		"When did a product run out of FBA stock, and did it come back: stockout episodes per merchant, " +
 		"marketplace and FNSKU, with asin and every seller SKU of the FNSKU. From FBA inventory history, a " +
 		"CLOSED_OUT episode starts on the first day fulfillable stock closes at zero after a day closing in stock " +
 		"and ends on the first later day closing in stock; a day that reached zero but closed in stock is a one-day " +

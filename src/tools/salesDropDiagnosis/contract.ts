@@ -13,7 +13,8 @@ const inputSchema = {
 	properties: {
 		stores: {
 			type: "string",
-			description: "Comma-separated store filter: a merchantId, a country code (US, DE), a marketplace id, or " +
+			description:
+				"Comma-separated store filter: a merchantId, a country code (US, DE), a marketplace id, or " +
 				"merchantId-country. Regions and '*' are not accepted here; a token that matches no store yields an " +
 				"empty result, not an error. Omit to use the countries of the client's active stores. Ignored when " +
 				"allStores is true.",
@@ -50,11 +51,16 @@ const inputSchema = {
 export function parseConfig(args: Record<string, unknown>): LoadConfig {
 	const storesRaw = typeof args["stores"] === "string" ? args["stores"] : undefined;
 	return {
-		stores: storesRaw ? storesRaw.split(",").map((s) => s.trim()).filter(Boolean) : null,
+		stores: storesRaw
+			? storesRaw
+					.split(",")
+					.map((s) => s.trim())
+					.filter(Boolean)
+			: null,
 		allStores: args["allStores"] === true,
 		recentDays: typeof args["recentDays"] === "number" ? args["recentDays"] : 7,
 		baselineDays: typeof args["baselineDays"] === "number" ? args["baselineDays"] : 28,
-		dropThreshold: typeof args["dropThreshold"] === "number" ? args["dropThreshold"] : 0.10,
+		dropThreshold: typeof args["dropThreshold"] === "number" ? args["dropThreshold"] : 0.1,
 		inventoryRunwayMax: typeof args["inventoryRunwayMax"] === "number" ? args["inventoryRunwayMax"] : 14,
 		skipInventory: args["skipInventory"] === true,
 	};

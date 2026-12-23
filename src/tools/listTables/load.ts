@@ -42,17 +42,19 @@ interface DbTableRow {
 
 export function listTables(sql: Sql, hooks?: McpToolHooks): Effect.Effect<ListTablesResult, Error> {
 	return Effect.gen(function* () {
-		return (yield* withReadTransaction(sql, hooks, (tx) =>
+		return yield* withReadTransaction(sql, hooks, (tx) =>
 			Effect.gen(function* () {
-				const schemaRows = yield* tryPromiseOrOperationError(() =>
-					tx<Array<{ readonly schemas: readonly string[] }>>`
+				const schemaRows = yield* tryPromiseOrOperationError(
+					() =>
+						tx<Array<{ readonly schemas: readonly string[] }>>`
 			SELECT current_schemas(false) AS "schemas"
-		`
+		`,
 				);
 				const schemas = schemaRows[0]?.schemas ?? [];
 
-				const rows = yield* tryPromiseOrOperationError(() =>
-					tx<DbTableRow[]>`
+				const rows = yield* tryPromiseOrOperationError(
+					() =>
+						tx<DbTableRow[]>`
 			SELECT
 				"table_schema" AS "schema",
 				"table_name" AS "name",
@@ -60,7 +62,7 @@ export function listTables(sql: Sql, hooks?: McpToolHooks): Effect.Effect<ListTa
 			FROM "information_schema"."tables"
 			WHERE "table_schema" = ANY(current_schemas(false))
 			ORDER BY "table_schema" ASC, "table_name" ASC
-		`
+		`,
 				);
 
 				const data: ListedTable[] = rows
@@ -68,6 +70,7 @@ export function listTables(sql: Sql, hooks?: McpToolHooks): Effect.Effect<ListTa
 					.filter((row) => !isHiddenBookkeepingTableName(row.name))
 					.map((row) => ({ schema: row.schema, name: row.name, type: row.type }));
 				return { meta: { schemas: [...schemas], tableCount: data.length }, data };
-			})));
+			}),
+		);
 	});
 }

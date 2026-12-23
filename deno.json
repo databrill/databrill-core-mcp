@@ -1,39 +1,8 @@
 {
-	"exclude": [
-		"tmp/"
-	],
+	"exclude": ["tmp/"],
 	"nodeModulesDir": "auto",
 	"minimumDependencyAge": {
 		"age": "P1D",
-		"exclude": [
-			"npm:@jsr/databrill__core-pg-kysely"
-		]
-	},
-	"tasks": {
-		"fmt": "deno fmt",
-		"fmt:check": "deno fmt --check",
-		"lint": "deno lint",
-		"check": "deno check --quiet",
-		"static": "deno --quiet fmt && deno --quiet task check && deno --quiet task lint",
-		"static:ci": "deno --quiet task fmt:check && deno --quiet task check && deno --quiet task lint",
-		"ci": "deno task static:ci"
-	},
-	"fmt": {
-		"useTabs": true,
-		"lineWidth": 120,
-		"indentWidth": 4,
-		"semiColons": true,
-		"singleQuote": false,
-		"proseWrap": "preserve",
-		"exclude": [
-			"**/*.md"
-		]
-	},
-	"lint": {
-		"rules": {
-			"tags": [
-				"recommended"
-			]
-		}
+		"exclude": ["npm:@jsr/databrill__core-pg-kysely"]
 	}
 }

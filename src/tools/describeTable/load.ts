@@ -69,17 +69,19 @@ export function describeTable(
 	return Effect.gen(function* () {
 		const table = yield* Effect.fromResult(parseTable(params.table));
 
-		return (yield* withReadTransaction(sql, hooks, (tx) =>
+		return yield* withReadTransaction(sql, hooks, (tx) =>
 			Effect.gen(function* () {
-				const schemaRows = yield* tryPromiseOrOperationError(() =>
-					tx<Array<{ readonly schemas: readonly string[] }>>`
+				const schemaRows = yield* tryPromiseOrOperationError(
+					() =>
+						tx<Array<{ readonly schemas: readonly string[] }>>`
 			SELECT current_schemas(false) AS "schemas"
-		`
+		`,
 				);
 				const schemas = [...(schemaRows[0]?.schemas ?? [])];
 
-				const rows = yield* tryPromiseOrOperationError(() =>
-					tx<DbColumnRow[]>`
+				const rows = yield* tryPromiseOrOperationError(
+					() =>
+						tx<DbColumnRow[]>`
 			WITH "resolved" AS (
 				SELECT "table_schema"
 				FROM "information_schema"."columns"
@@ -100,7 +102,7 @@ export function describeTable(
 			INNER JOIN "resolved" ON "resolved"."table_schema" = "column"."table_schema"
 			WHERE "column"."table_name" = ${table}
 			ORDER BY "column"."ordinal_position" ASC
-		`
+		`,
 				);
 
 				const data: TableColumn[] = rows.map((row) => ({
@@ -121,6 +123,7 @@ export function describeTable(
 					},
 					data,
 				};
-			})));
+			}),
+		);
 	});
 }

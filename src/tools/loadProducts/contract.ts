@@ -62,9 +62,12 @@ export const loadProductsTool = {
 	run: (args: Record<string, unknown>, sql: Sql) =>
 		Effect.gen(function* () {
 			const params = yield* Schema.decodeUnknownEffect(Params)(args);
-			return yield* loadProducts({
-				...params,
-				columns: params.columns?.split(",").map((column) => column.trim()),
-			}, sql);
+			return yield* loadProducts(
+				{
+					...params,
+					columns: params.columns?.split(",").map((column) => column.trim()),
+				},
+				sql,
+			);
 		}),
 };

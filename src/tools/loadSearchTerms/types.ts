@@ -15,7 +15,7 @@ export const SEARCH_TERM_GROUP_BY = [
 	"parentAsin",
 	"family",
 ] as const;
-export type SearchTermGroupBy = typeof SEARCH_TERM_GROUP_BY[number];
+export type SearchTermGroupBy = (typeof SEARCH_TERM_GROUP_BY)[number];
 
 export const SearchTermParamsSchema = Schema.Struct({
 	stores: Schema.NonEmptyString,

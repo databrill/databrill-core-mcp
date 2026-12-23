@@ -75,17 +75,15 @@ export function resolveStores(
 ): Effect.Effect<Array.NonEmptyReadonlyArray<ResolvedStore>, Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
-		const rows = yield* runCompiled(
-			sql,
-			() =>
-				db
-					.selectFrom("amazon_store")
-					.select(["merchantId", "marketplaceId", "storeName"])
-					// Each boolean predicate binds a parameter and keeps this query off
-					// postgres.js's SIMPLE protocol.
-					.where("isReal", "=", true)
-					.where("isActive", "=", true)
-					.compile(),
+		const rows = yield* runCompiled(sql, () =>
+			db
+				.selectFrom("amazon_store")
+				.select(["merchantId", "marketplaceId", "storeName"])
+				// Each boolean predicate binds a parameter and keeps this query off
+				// postgres.js's SIMPLE protocol.
+				.where("isReal", "=", true)
+				.where("isActive", "=", true)
+				.compile(),
 		);
 
 		// marketplaceId -> merchants selling there; plus merchantId -> name lookup
@@ -117,7 +115,10 @@ export function resolveStores(
 			});
 		};
 
-		const tokens = spec.split(",").map((s) => s.trim()).filter(Boolean);
+		const tokens = spec
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean);
 		for (const token of tokens) {
 			const dashIdx = token.indexOf("-");
 			if (dashIdx > 0) {

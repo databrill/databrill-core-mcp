@@ -38,8 +38,8 @@ export function productSelectionPredicate(
 	asin: Expression<string | null>,
 	marketplace: Expression<string>,
 ): RawBuilder<SqlBool> {
-	const choices = [...products].map(([id, asins]) =>
-		ksql`(${marketplace} = ${id} AND ${asin} IN (${ksql.join(asins)}))`
+	const choices = [...products].map(
+		([id, asins]) => ksql`(${marketplace} = ${id} AND ${asin} IN (${ksql.join(asins)}))`,
 	);
 	return choices.length === 0 ? ksql`false` : ksql`(${ksql.join(choices, ksql` OR `)})`;
 }
@@ -55,7 +55,10 @@ export function resolveProducts(
 ): Effect.Effect<string[], Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
-		const tokens = productsStr.split(",").map((s) => s.trim()).filter(Boolean);
+		const tokens = productsStr
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean);
 		const childAsins = new Set<string>();
 		// Only a family-name token reads the family table, so only then is it probed.
 		const familyTable = tokens.some((token) => !ASIN_PATTERN.test(token))
@@ -65,16 +68,17 @@ export function resolveProducts(
 		for (const token of tokens) {
 			if (ASIN_PATTERN.test(token)) {
 				// Check if parent ASIN -> expand to children
-				const children = options.country === null ? [] : yield* runCompiled(
-					sql,
-					() =>
-						db
-							.selectFrom(catalogRows().as("catalog"))
-							.select("asin")
-							.where("country", "=", options.country)
-							.where("parent_asin", "=", token)
-							.compile(),
-				);
+				const children =
+					options.country === null
+						? []
+						: yield* runCompiled(sql, () =>
+								db
+									.selectFrom(catalogRows().as("catalog"))
+									.select("asin")
+									.where("country", "=", options.country)
+									.where("parent_asin", "=", token)
+									.compile(),
+							);
 				if (children.length > 0) {
 					for (const row of children) childAsins.add(row.asin);
 				} else {
@@ -84,12 +88,13 @@ export function resolveProducts(
 			} else {
 				// Family name lookup
 				const rows = familyTable
-					? yield* runCompiled(
-						sql,
-						() =>
-							db.selectFrom("brand_config_amazon_asin").select("asin").where("family", "=", token)
+					? yield* runCompiled(sql, () =>
+							db
+								.selectFrom("brand_config_amazon_asin")
+								.select("asin")
+								.where("family", "=", token)
 								.compile(),
-					)
+						)
 					: [];
 				if (rows.length === 0 && options.warnOnMissingFamily !== false) {
 					console.error(`Warning: no ASINs found for family '${token}'`);

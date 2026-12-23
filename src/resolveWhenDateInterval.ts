@@ -37,9 +37,10 @@ const MAX_YEAR = 9999;
  * @returns The interval. Fails as `parseWhenIntervalOrDuration` does, and with a `RangeError` when the interval ends
  * after `dateLast`.
  */
-export function resolveWhenDateInterval(
-	params: { readonly when: string; readonly dateLast: string },
-): Result.Result<DateInterval, WhenParseError | RangeError> {
+export function resolveWhenDateInterval(params: {
+	readonly when: string;
+	readonly dateLast: string;
+}): Result.Result<DateInterval, WhenParseError | RangeError> {
 	return Result.gen(function* () {
 		const parsed = yield* parseWhenIntervalOrDuration(params.when);
 		if (parsed.kind === "trailing") {
@@ -158,9 +159,8 @@ export function calcWhenDateInterval(
 }
 
 function parseAst(text: string): Result.Result<WhenAst, WhenParseError> {
-	return Result.mapError(
-		parseWhenAst(text),
-		(cause) => Object.assign(new Error(`Invalid when: ${cause.message}`, { cause }), { kind: "parse" as const }),
+	return Result.mapError(parseWhenAst(text), (cause) =>
+		Object.assign(new Error(`Invalid when: ${cause.message}`, { cause }), { kind: "parse" as const }),
 	);
 }
 

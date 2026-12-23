@@ -2,7 +2,7 @@ import { Result } from "effect";
 import type { TruncationCap } from "../../sqlGuardrails.ts";
 
 export const LEVELS = ["family", "parentAsin", "asin", "sku"] as const;
-export type ProductLevel = typeof LEVELS[number];
+export type ProductLevel = (typeof LEVELS)[number];
 
 export const COLUMNS_AVAILABLE = {
 	family: ["family", "label", "description", "category", "asinCount", "parentAsinCount", "skuCount"],
@@ -68,9 +68,8 @@ export function parseColumns(
 	value: string | readonly string[] | undefined,
 	level: ProductLevel,
 ): Result.Result<readonly string[], Error> {
-	const columns = typeof value === "string"
-		? value.split(",").map((column) => column.trim())
-		: value ?? DEFAULT_COLUMNS[level];
+	const columns =
+		typeof value === "string" ? value.split(",").map((column) => column.trim()) : (value ?? DEFAULT_COLUMNS[level]);
 	const available: readonly string[] = COLUMNS_AVAILABLE[level];
 	for (const column of columns) {
 		if (!available.includes(column)) {

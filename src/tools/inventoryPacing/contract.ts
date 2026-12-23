@@ -20,7 +20,8 @@ const inputSchema = {
 		},
 		velocityDays: {
 			type: "integer",
-			description: "Days of sales, ending yesterday, that units/day is averaged over. 1 to 28; values outside " +
+			description:
+				"Days of sales, ending yesterday, that units/day is averaged over. 1 to 28; values outside " +
 				"are clamped, and meta.config reports the value used. Default 7.",
 		},
 		spendWindowDays: { type: "integer", description: "Window for ad spend/day. Default 7." },
@@ -52,6 +53,8 @@ function parseParams(args: Record<string, unknown>): Result.Result<LoadInventory
 export const inventoryPacingTool = {
 	name: "inventoryPacing",
 	description:
+		"Superseded by loadInventory, which returns the stock, velocity, runway and ad spend per product without " +
+		"advice; kept for existing callers. " +
 		"Recommend how advertising should respond to inventory: per family, join the runway (days of stock at current " +
 		"velocity) with current ad spend and return a pacing action — pause / throttle / hold / ramp — with a rationale. " +
 		"Critical runway with active spend → pause; inbound restock softens to throttle; overstock → ramp to sell down. " +

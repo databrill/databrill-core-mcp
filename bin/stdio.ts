@@ -30,12 +30,15 @@ const program = Effect.gen(function* () {
 	const provider = yield* acquireSqlProvider(config);
 	const server = yield* Effect.acquireRelease(
 		Effect.suspend(() =>
-			Effect.fromResult(tryOrOperationError(() =>
-				new Server(
-					{ name: "databrill-core-mcp", version: packageJson.version },
-					{ capabilities: { tools: {} } },
-				)
-			))
+			Effect.fromResult(
+				tryOrOperationError(
+					() =>
+						new Server(
+							{ name: "databrill-core-mcp", version: packageJson.version },
+							{ capabilities: { tools: {} } },
+						),
+				),
+			),
 		),
 		(server) => Effect.orDie(tryPromiseOrOperationError(() => server.close())),
 	);

@@ -133,36 +133,42 @@ function buildCauses(b: WindowAgg, r: WindowAgg, totalLog: number | null, sessio
 	const causes: DropCause[] = [];
 
 	if (sessionsKnown) {
-		causes.push(makeCause(
-			"traffic",
-			"Traffic (sessions/day)",
-			b.sessionsPerDay,
-			r.sessionsPerDay,
-			totalLog,
-			`${fmtNum(b.sessionsPerDay)} → ${fmtNum(r.sessionsPerDay)} sessions/day (${
-				fmtPct(relChange(b.sessionsPerDay, r.sessionsPerDay))
-			})`,
-		));
-		causes.push(makeCause(
-			"conversion",
-			"Conversion (units/session)",
-			b.unitConversion,
-			r.unitConversion,
-			totalLog,
-			`${fmtLevelPct(b.unitConversion)} → ${fmtLevelPct(r.unitConversion)} units/session (${
-				fmtPct(relChange(b.unitConversion, r.unitConversion))
-			})`,
-		));
+		causes.push(
+			makeCause(
+				"traffic",
+				"Traffic (sessions/day)",
+				b.sessionsPerDay,
+				r.sessionsPerDay,
+				totalLog,
+				`${fmtNum(b.sessionsPerDay)} → ${fmtNum(r.sessionsPerDay)} sessions/day (${fmtPct(
+					relChange(b.sessionsPerDay, r.sessionsPerDay),
+				)})`,
+			),
+		);
+		causes.push(
+			makeCause(
+				"conversion",
+				"Conversion (units/session)",
+				b.unitConversion,
+				r.unitConversion,
+				totalLog,
+				`${fmtLevelPct(b.unitConversion)} → ${fmtLevelPct(r.unitConversion)} units/session (${fmtPct(
+					relChange(b.unitConversion, r.unitConversion),
+				)})`,
+			),
+		);
 	}
 
-	causes.push(makeCause(
-		"price",
-		"Price (avg selling price/unit)",
-		b.asp,
-		r.asp,
-		totalLog,
-		`${fmtMoney(b.asp)} → ${fmtMoney(r.asp)} per unit (${fmtPct(relChange(b.asp, r.asp))})`,
-	));
+	causes.push(
+		makeCause(
+			"price",
+			"Price (avg selling price/unit)",
+			b.asp,
+			r.asp,
+			totalLog,
+			`${fmtMoney(b.asp)} → ${fmtMoney(r.asp)} per unit (${fmtPct(relChange(b.asp, r.asp))})`,
+		),
+	);
 
 	// Largest absolute mover first; null contributions sink to the bottom.
 	causes.sort((a, c) => Math.abs(c.contribution ?? 0) - Math.abs(a.contribution ?? 0));
@@ -208,11 +214,11 @@ function buildSignals(b: WindowAgg, r: WindowAgg, currency: string): Contributin
 			key: "ad-channel",
 			label: "Ad-attributed sales",
 			severity: adChange < -0.15 ? "high" : adChange < -0.05 ? "medium" : "info",
-			evidence: `ad sales ${cur}${fmtNum(b.adSalesPerDay)} → ${cur}${fmtNum(r.adSalesPerDay)} /day (${
-				fmtPct(adChange)
-			}); ad spend ${cur}${fmtNum(b.spend / Math.max(1, b.days))} → ${cur}${
-				fmtNum(r.spend / Math.max(1, r.days))
-			} /day (${fmtPct(relChange(b.spend / Math.max(1, b.days), r.spend / Math.max(1, r.days)))})`,
+			evidence: `ad sales ${cur}${fmtNum(b.adSalesPerDay)} → ${cur}${fmtNum(r.adSalesPerDay)} /day (${fmtPct(
+				adChange,
+			)}); ad spend ${cur}${fmtNum(b.spend / Math.max(1, b.days))} → ${cur}${fmtNum(
+				r.spend / Math.max(1, r.days),
+			)} /day (${fmtPct(relChange(b.spend / Math.max(1, b.days), r.spend / Math.max(1, r.days)))})`,
 		});
 	}
 	if (orgChange != null) {
@@ -220,9 +226,9 @@ function buildSignals(b: WindowAgg, r: WindowAgg, currency: string): Contributin
 			key: "organic-channel",
 			label: "Organic (non-ad) sales",
 			severity: orgChange < -0.15 ? "high" : orgChange < -0.05 ? "medium" : "info",
-			evidence: `organic sales ${cur}${fmtNum(b.organicSalesPerDay)} → ${cur}${
-				fmtNum(r.organicSalesPerDay)
-			} /day (${fmtPct(orgChange)})`,
+			evidence: `organic sales ${cur}${fmtNum(b.organicSalesPerDay)} → ${cur}${fmtNum(
+				r.organicSalesPerDay,
+			)} /day (${fmtPct(orgChange)})`,
 		});
 	}
 	// Which channel accounts for more of the absolute fall?
@@ -232,9 +238,9 @@ function buildSignals(b: WindowAgg, r: WindowAgg, currency: string): Contributin
 			key: Math.abs(adDrop) >= Math.abs(orgDrop) ? "ad-channel" : "organic-channel",
 			label: "Channel driving the fall",
 			severity: "info",
-			evidence: `${driver} sales account for the larger share of the absolute fall (ad Δ ${cur}${
-				fmtNum(adDrop)
-			}/day vs organic Δ ${cur}${fmtNum(orgDrop)}/day)`,
+			evidence: `${driver} sales account for the larger share of the absolute fall (ad Δ ${cur}${fmtNum(
+				adDrop,
+			)}/day vs organic Δ ${cur}${fmtNum(orgDrop)}/day)`,
 		});
 	}
 
@@ -308,10 +314,9 @@ function attachInventory(diagnoses: StoreDiagnosis[], rows: LowInventoryRow[], r
 				key: "inventory",
 				label: "Inventory runway",
 				severity: (worst.runway ?? 99) <= 7 ? "high" : "medium",
-				evidence:
-					`${flags.length} ASIN(s) under ${runwayMax}d runway; lowest ${worst.label} (${worst.asin}) at ${
-						worst.runway ?? "n/a"
-					}d — low stock can suppress both traffic and conversion`,
+				evidence: `${flags.length} ASIN(s) under ${runwayMax}d runway; lowest ${worst.label} (${worst.asin}) at ${
+					worst.runway ?? "n/a"
+				}d — low stock can suppress both traffic and conversion`,
 			});
 		}
 	}
@@ -324,7 +329,7 @@ export function load(config: LoadConfig, sql: Sql): Effect.Effect<StoreDiagnosis
 		const merchantIds = yield* discoverMerchantIds(sql);
 		const configured = yield* discoverConfiguredCountries(sql);
 
-		const since = sinceDaysAgo(lookback + 5);
+		const since = yield* sinceDaysAgo(lookback + 5);
 		const stores = yield* loadStoreSeries(sql, merchantIds, since);
 
 		const out: StoreDiagnosis[] = [];
@@ -335,7 +340,8 @@ export function load(config: LoadConfig, sql: Sql): Effect.Effect<StoreDiagnosis
 					configured,
 					all: config.allStores,
 				})
-			) continue;
+			)
+				continue;
 
 			// Anchor the analysis to the latest day Sales & Traffic has reported
 			// (when it's recent enough), so every window is a FULL recentDays /
@@ -347,8 +353,7 @@ export function load(config: LoadConfig, sql: Sql): Effect.Effect<StoreDiagnosis
 			// traffic/conversion/price split. With no (or badly stale) sessions,
 			// fall back to the freshest days, price-only.
 			const lastSessionIdx = sd.days.map((d) => d.hasSessions).lastIndexOf(true);
-			const useSessions = lastSessionIdx >= 0 &&
-				(sd.days.length - 1 - lastSessionIdx) <= config.recentDays;
+			const useSessions = lastSessionIdx >= 0 && sd.days.length - 1 - lastSessionIdx <= config.recentDays;
 			const series = useSessions ? sd.days.slice(0, lastSessionIdx + 1) : sd.days;
 
 			const window = series.slice(-lookback);
@@ -362,9 +367,8 @@ export function load(config: LoadConfig, sql: Sql): Effect.Effect<StoreDiagnosis
 			const baseline = aggregate(baselineDaysArr);
 			if (recent.sales === 0 && baseline.sales === 0) continue;
 
-			const deltaPct = baseline.salesPerDay > 0
-				? (recent.salesPerDay - baseline.salesPerDay) / baseline.salesPerDay
-				: null;
+			const deltaPct =
+				baseline.salesPerDay > 0 ? (recent.salesPerDay - baseline.salesPerDay) / baseline.salesPerDay : null;
 			const totalLogChange = logDelta(baseline.salesPerDay, recent.salesPerDay);
 
 			// A trustworthy split needs session coverage over at least half of each
