@@ -17,11 +17,11 @@ src/
   workspaceRegistry.ts     # workspace registry (DATABRILL_CONFIG) + explicit routing
   startup.ts               # cwd-first environment loading and package-root fallback
   amazonConstants.ts       # marketplace facts (mirrored from the monorepo's canonical module)
-  sqlGuardrails.ts         # execution guards shared by the four SQL tools
+  sqlGuardrails.ts         # SQL execution restrictions shared by the four SQL tools
   tools/load*/             # ads, search terms, traffic, SQP, rank, economics, products, inventory, FBA stockouts, and TFL inventory
   tools/inventoryPacing/   # Amazon inventory-to-ad action; superseded by loadInventory
   tools/salesDropDiagnosis/ {types,load,render,contract}.ts
-  tools/executeSql/        # guarded read-only SQL passthrough
+  tools/executeSql/        # read-only SQL execution with result limits and a timeout
   tools/{listTables,describeTable}/  # information_schema reads, own schema only
   tools/writeSql/          # one write statement, bounded by the role's grants
 bin/
@@ -333,7 +333,7 @@ What bounds these tools, in order of importance:
    true total, and the notice says to read the rest with `executeSql` rather than
    to re-run anything.
 
-No guard decides whether a statement may run by inspecting its SQL text. SQL
+The tools never inspect SQL text to decide whether a statement may run. SQL
 parsing is defeated by functions and `DO` blocks and is never a security boundary
 here. Errors are reduced to the Postgres `code`, `message` and `position`; driver
 errors, which carry the host and port, never reach the client.
