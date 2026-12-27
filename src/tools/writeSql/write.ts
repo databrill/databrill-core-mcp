@@ -54,9 +54,8 @@ import type { WriteSqlParams, WriteSqlResult } from "./types.ts";
  *
  * 500 is a default there because a caller who needs more can pass a larger `limit`
  * and run the query again. A `writeSql` caller has neither lever: the input schema
- * is one `sql` property by design, and running the statement again would repeat the
- * write. The one answer a write gets is therefore the largest this package returns
- * to anybody.
+ * has no `limit`, and running the statement again would repeat the write. The one
+ * answer a write gets is therefore the largest this package returns to anybody.
  */
 const WRITE_ROW_LIMIT = MAX_ROW_LIMIT;
 
@@ -113,7 +112,7 @@ export function writeSql(params: WriteSqlParams, sql: Sql, hooks?: McpToolHooks)
 			envelopeReserveBytes: yield* Effect.fromResult(writeEnvelopeReserveBytes()),
 		};
 
-		const execution = yield* runWriteStatement(sql, statement, budget, hooks);
+		const execution = yield* runWriteStatement(sql, { statement, params: params.params ?? [] }, budget, hooks);
 		return {
 			meta: {
 				command: execution.command,

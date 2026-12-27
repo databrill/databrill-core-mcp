@@ -16,13 +16,16 @@
  * protocol — which happily EXECUTES STACKED STATEMENTS. Every statement here is
  * therefore run through `.cursor(...)`, which sets `this.options.simple = false`
  * and forces the EXTENDED protocol, where `SELECT 1; SELECT 2` is rejected by
- * Postgres with `42601`. There is deliberately NO fetch-all path in this module:
+ * Postgres with `42601`. That holds with or without bound values; how values are
+ * bound is in `sqlParams.ts`. There is deliberately NO fetch-all path in this module:
  * a plain `await sql.unsafe(text)` would silently reopen the trap.
  */
 
 import { Effect, Result } from "effect";
+import { authoredError, isAuthoredError } from "./authoredError.ts";
 import { tryOrOperationError, tryPromiseOrOperationError } from "./effectErrors.ts";
 import { runPostgresJsTransaction } from "./runPostgresJsTransaction.ts";
+import { bindSqlParams, type SqlInput } from "./sqlParams.ts";
 import type { Sql, TransactionSql } from "postgres";
 import type { McpToolHooks } from "./toolHooks.ts";
 
@@ -135,36 +138,6 @@ interface RowAccumulator {
 	readonly add: (chunk: readonly SqlRow[]) => Result.Result<boolean, Error>;
 	readonly rows: () => readonly SqlRow[];
 	readonly truncatedBy: () => TruncationCap | null;
-}
-
-const TOOL_HOOK_ERROR_TAG = "ToolHookError";
-
-/**
- * A failure raised by the BINDING FRONTEND's own hook rather than by the database.
- *
- * It exists so an identity-assertion failure is not reported as a connection
- * failure: the frontend authored that message and owns what it says, and a
- * tenant-routing bug misreported as "the connection failed" costs hours. Anything
- * driver-shaped is still redacted before it gets here.
- *
- * A TAGGED `Error`, not a subclass: the `_tag` discriminant is what
- * `rethrowRedacted` tests, and it survives everything an `instanceof` check does
- * not (a value that crossed a realm, a structured clone). It stays a real `Error`
- * because the value is THROWN, and every frontend that catches it — including
- * `registerTools` — renders `err instanceof Error ? err.message : String(err)`; a
- * plain object would reach the client as `[object Object]` and lose the message
- * this type exists to preserve.
- */
-export interface ToolHookError extends Error {
-	readonly _tag: typeof TOOL_HOOK_ERROR_TAG;
-}
-
-export function toolHookError(message: string): ToolHookError {
-	return Object.assign(new Error(message), { _tag: TOOL_HOOK_ERROR_TAG, name: TOOL_HOOK_ERROR_TAG } as const);
-}
-
-export function isToolHookError(err: unknown): err is ToolHookError {
-	return err instanceof Error && fieldOf(err, "_tag") === TOOL_HOOK_ERROR_TAG;
 }
 
 function fail(message: string): Result.Result<never, Error> {
@@ -442,7 +415,7 @@ export function rethrowRedacted(err: unknown): Result.Result<never, Error> {
 }
 
 function redactedError(err: unknown): Error {
-	return isToolHookError(err) ? err : new Error(formatSqlError(describeSqlError(err)), { cause: err });
+	return isAuthoredError(err) ? err : new Error(formatSqlError(describeSqlError(err)), { cause: err });
 }
 
 /**
@@ -481,7 +454,7 @@ function assertIdentity(tx: TransactionSql, hooks: McpToolHooks | undefined): Ef
 	return Effect.flatMap(Effect.fromResult(tryOrOperationError(() => hook(tx))), (effect) => effect).pipe(
 		Effect.mapError((err) => {
 			const isDriverShaped = typeof fieldOf(err, "code") === "string";
-			return Object.assign(toolHookError(!isDriverShaped ? err.message : formatSqlError(describeSqlError(err))), {
+			return Object.assign(authoredError(!isDriverShaped ? err.message : formatSqlError(describeSqlError(err))), {
 				cause: err,
 			});
 		}),
@@ -559,12 +532,13 @@ function commandTag(final: unknown): string | null {
  */
 export function runReadStatement(
 	sql: Sql,
-	statement: string,
+	input: SqlInput,
 	budget: RowBudget,
 	hooks?: McpToolHooks,
 ): Effect.Effect<ReadExecution, Error> {
 	return withReadTransaction(sql, hooks, (tx) =>
 		Effect.gen(function* () {
+			const bound = yield* bindSqlParams(tx, input);
 			const accumulator = createRowAccumulator(budget);
 			let delivered: readonly SqlRow[] | null = null;
 			let stopped = false;
@@ -583,7 +557,7 @@ export function runReadStatement(
 			// the module header). It also has no way to stop early, so both caps would only
 			// apply after the whole result set had crossed the wire.
 			const final = yield* tryPromiseOrOperationError(() =>
-				tx.unsafe<SqlRow[]>(statement).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
+				tx.unsafe<SqlRow[]>(input.statement, bound).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
 					delivered = chunk;
 					if (Result.getOrThrowWith(accumulator.add(chunk), (error) => error)) {
 						return undefined;
@@ -661,7 +635,7 @@ function rowsAffected(tagCount: number, rowsSeen: number): number | null {
  */
 export function runWriteStatement(
 	sql: Sql,
-	statement: string,
+	input: SqlInput,
 	budget: RowBudget,
 	hooks?: McpToolHooks,
 ): Effect.Effect<WriteExecution, Error> {
@@ -672,11 +646,12 @@ export function runWriteStatement(
 			yield* executeUnit(tx, "SET TRANSACTION READ WRITE");
 			yield* assertIdentity(tx, hooks);
 			yield* executeUnit(tx, yield* Effect.fromResult(statementTimeoutStatement()));
+			const bound = yield* bindSqlParams(tx, input);
 			const accumulator = createRowAccumulator(budget);
 			let delivered: readonly SqlRow[] | null = null;
 			let rowsSeen = 0;
 			const result = yield* tryPromiseOrOperationError(() =>
-				tx.unsafe<SqlRow[]>(statement).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
+				tx.unsafe<SqlRow[]>(input.statement, bound).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
 					delivered = chunk;
 					rowsSeen += chunk.length;
 					// `undefined`, ALWAYS — never `sql.CLOSE`, which is what the read path

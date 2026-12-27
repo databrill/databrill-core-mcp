@@ -1,7 +1,10 @@
+import type { Schema } from "effect";
 import type { SqlRow, TruncationCap } from "../../sqlGuardrails.ts";
 
 export interface WriteSqlParams {
 	readonly sql?: string | undefined;
+	/** Values for `$1`, `$2`, … in `sql`, one entry per placeholder. */
+	readonly params?: readonly Schema.Json[] | undefined;
 }
 
 export interface WriteSqlResult {

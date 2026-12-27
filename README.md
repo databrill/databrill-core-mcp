@@ -18,6 +18,8 @@ src/
   startup.ts               # cwd-first environment loading and package-root fallback
   amazonConstants.ts       # marketplace facts (mirrored from the monorepo's canonical module)
   sqlGuardrails.ts         # SQL execution restrictions shared by the four SQL tools
+  sqlParams.ts             # binds the values of executeSql and writeSql
+  authoredError.ts         # errors whose message may reach the caller
   tools/load*/             # ads, search terms, traffic, SQP, rank, economics, products, inventory, FBA stockouts, and TFL inventory
   tools/inventoryPacing/   # Amazon inventory-to-ad action; superseded by loadInventory
   tools/salesDropDiagnosis/ {types,load,render,contract}.ts
@@ -308,7 +310,17 @@ deno run -A bin/cli.ts listTables --wsid 100000001
 deno run -A bin/cli.ts describeTable --wsid 100000001 --table amazon_merchant
 deno run -A bin/cli.ts executeSql --wsid 100000001 --sql 'SELECT "merchantId" FROM "amazon_merchant"' --limit 50
 deno run -A bin/cli.ts writeSql --wsid 100000001 --sql "UPDATE brand_config_x SET label = 'y' WHERE id = 1"
+deno run -A bin/cli.ts executeSql --wsid 100000001 --sql 'SELECT "merchantId" FROM "amazon_merchant" WHERE "merchantId" = ANY($1)' --params '[["<merchantId>"]]'
+deno run -A bin/cli.ts writeSql --wsid 100000001 --sql 'UPDATE brand_config_x SET label = $1 WHERE id = $2' --params '["y", 1]'
 ```
+
+`executeSql` and `writeSql` take the values of a statement in `params`, one JSON value
+per `$1`, `$2`, …. Text, numbers and booleans are read as Postgres reads a quoted
+literal, so nothing needs quoting or escaping, and null is SQL `NULL`. A list goes to an
+array or JSON parameter and an object to a JSON parameter; for any other type the call
+is refused with the parameter and the type Postgres expects. `jsonb_to_recordset($1)`
+takes many rows in one parameter. Send a whole number of more than 15 digits as text,
+because a JSON number that long can lose digits. Quoted literals in the SQL stay valid.
 
 What bounds these tools, in order of importance:
 

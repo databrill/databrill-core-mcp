@@ -11,7 +11,7 @@ import "temporal-polyfill/global";
 import packageJson from "../package.json" with { type: "json" };
 import { Command, Flag } from "effect/cli";
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { withEnvConfigProvider, withLogfmtLogger } from "../src/effectCompat.ts";
 import { tryOrOperationError } from "../src/effectErrors.ts";
 import type { Sql } from "postgres";
@@ -25,6 +25,7 @@ import {
 	workspaceHasFeature,
 } from "../src/workspaceRegistry.ts";
 import { acquireSqlProvider } from "../src/db.ts";
+import { SqlParamsSchema } from "../src/sqlParams.ts";
 import { describeTable } from "../src/tools/describeTable/load.ts";
 import { executeSql } from "../src/tools/executeSql/execute.ts";
 import { listTables } from "../src/tools/listTables/load.ts";
@@ -66,6 +67,13 @@ const program = Effect.gen(function* () {
 
 	/** Shared required `--wsid` option. */
 	const wsidOption = Flag.String("wsid").pipe(Flag.withDescription("Workspace id (required for every data command)"));
+
+	/** Shared `--params` option of the two SQL commands. */
+	const sqlParamsOption = Flag.String("params").pipe(
+		Flag.withSchema(Schema.fromJsonString(SqlParamsSchema)),
+		Flag.withDescription("JSON array of values for $1, $2, … in the statement"),
+		Flag.optional,
+	);
 
 	/** Resolve the connection for a command from its explicit `--wsid`. */
 	function resolveSql(o: { wsid: string }): Effect.Effect<Sql, Error> {
@@ -586,6 +594,7 @@ const program = Effect.gen(function* () {
 		{
 			wsid: wsidOption,
 			sql: Flag.String("sql").pipe(Flag.withDescription("Exactly one read-only SQL statement")),
+			params: sqlParamsOption,
 			limit: Flag.Int("limit").pipe(
 				Flag.withDescription("Maximum rows to return; a request above the maximum is rejected"),
 				Flag.optional,
@@ -595,7 +604,10 @@ const program = Effect.gen(function* () {
 			Effect.gen(function* () {
 				const client = yield* resolveFeatureSql(o, SQL_FEATURE);
 				{
-					const result = yield* executeSql({ sql: o.sql, limit: Option.getOrUndefined(o.limit) }, client);
+					const result = yield* executeSql(
+						{ sql: o.sql, params: Option.getOrUndefined(o.params), limit: Option.getOrUndefined(o.limit) },
+						client,
+					);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),
@@ -606,12 +618,13 @@ const program = Effect.gen(function* () {
 		{
 			wsid: wsidOption,
 			sql: Flag.String("sql").pipe(Flag.withDescription("Exactly one write statement")),
+			params: sqlParamsOption,
 		},
 		(o) =>
 			Effect.gen(function* () {
 				const client = yield* resolveFeatureSql(o, SQL_WRITE_FEATURE);
 				{
-					const result = yield* writeSql({ sql: o.sql }, client);
+					const result = yield* writeSql({ sql: o.sql, params: Option.getOrUndefined(o.params) }, client);
 					yield* Effect.fromResult(printJson(result));
 				}
 			}),

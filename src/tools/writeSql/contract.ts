@@ -1,7 +1,9 @@
+import { Effect, Result, Schema } from "effect";
 import type { Sql } from "postgres";
 import { SQL_WRITE_FEATURE } from "../../workspaceRegistry.ts";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import { MAX_RESULT_BYTES, MAX_ROW_LIMIT, STATEMENT_TIMEOUT_MS } from "../../sqlGuardrails.ts";
+import { SQL_PARAMS_PROPERTY, SqlParamsArgs } from "../../sqlParams.ts";
 import type { WriteSqlParams } from "./types.ts";
 import { writeSql } from "./write.ts";
 
@@ -15,13 +17,17 @@ const inputSchema = {
 				"granted on this workspace's configuration tables only; anything else fails with a " +
 				"privilege error and nothing is written.",
 		},
+		params: SQL_PARAMS_PROPERTY,
 	},
 	required: ["sql"],
 	additionalProperties: false,
 } as const;
 
-function parseParams(args: Record<string, unknown>): WriteSqlParams {
-	return { sql: typeof args["sql"] === "string" ? args["sql"] : undefined };
+function parseParams(args: Record<string, unknown>): Result.Result<WriteSqlParams, Error> {
+	return Result.map(Schema.decodeUnknownResult(SqlParamsArgs)(args), ({ params }) => ({
+		sql: typeof args["sql"] === "string" ? args["sql"] : undefined,
+		params,
+	}));
 }
 
 export const writeSqlTool = {
@@ -33,6 +39,7 @@ export const writeSqlTool = {
 		"Run one write statement against this workspace's brand configuration tables (the brand_config_* " +
 		"tables: product families, ASIN-to-family and SKU mapping, the ontology, effective-dated attributes, and " +
 		"search-term categories and rules, and spend aims). " +
+		"Pass values in params and write $1, $2, … for them in sql; quoted literals work too. " +
 		"The statement commits " +
 		"only if the workspace's write role has been granted on the target table; pipeline data tables " +
 		`are refused by Postgres. Runs with a ${STATEMENT_TIMEOUT_MS}ms statement timeout and returns the ` +
@@ -42,5 +49,6 @@ export const writeSqlTool = {
 		"full, meta.rowsAffected reports its true total, and meta.isTruncated says when a cap applied. Do " +
 		"not re-run a truncated statement, which would repeat the write; read the rest with executeSql.",
 	inputSchema,
-	run: (args: Record<string, unknown>, sql: Sql, hooks?: McpToolHooks) => writeSql(parseParams(args), sql, hooks),
+	run: (args: Record<string, unknown>, sql: Sql, hooks?: McpToolHooks) =>
+		Effect.flatMap(Effect.fromResult(parseParams(args)), (params) => writeSql(params, sql, hooks)),
 };

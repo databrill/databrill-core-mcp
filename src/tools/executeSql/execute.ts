@@ -90,7 +90,7 @@ export function executeSql(
 			envelopeReserveBytes: yield* Effect.fromResult(envelopeReserveBytes(rowLimit)),
 		};
 
-		const execution = yield* runReadStatement(sql, statement, budget, hooks);
+		const execution = yield* runReadStatement(sql, { statement, params: params.params ?? [] }, budget, hooks);
 		return {
 			meta: {
 				command: execution.command,

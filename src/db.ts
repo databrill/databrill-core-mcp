@@ -32,6 +32,9 @@ export function getSql(connectionString: string): Result.Result<Sql, Error> {
 			connect_timeout: 10,
 			types: makePostgresJsTypes(),
 			transform: { undefined: null },
+			// Otherwise the `describe` in `sqlParams.ts` leaves a named prepared statement on the
+			// connection for each statement text, and a transaction pooler cannot serve named statements.
+			prepare: false,
 		}),
 	);
 }
