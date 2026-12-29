@@ -3,7 +3,7 @@
   "specifiers": {
     "npm:@effect/platform-node-shared@4.1.7": "4.1.7_effect@4.1.7",
     "npm:@effect/platform-node@4.1.7": "4.1.7_effect@4.1.7_redis@6.4.0",
-    "npm:@jsr/databrill__core-pg-kysely@~0.1.33": "0.1.33",
+    "npm:@jsr/databrill__core-pg-kysely@~0.1.34": "0.1.34",
     "npm:@modelcontextprotocol/sdk@^1.32.2": "1.32.2_zod@4.6.7",
     "npm:@types/luxon@^3.7.6": "3.7.6",
     "npm:@types/node@26.6.12": "26.6.12",
@@ -39,14 +39,14 @@
         "hono"
       ]
     },
-    "@jsr/databrill__core-pg-kysely@0.1.33": {
-      "integrity": "sha512-dXvCdYdjlVSnrSi/TzCwuSsZeQ4A0rrOdzP+gAPtEvAu1f3/VjakfLvFDj4fbzTNE0ri3k4VZN9luIdON8Bkyw==",
+    "@jsr/databrill__core-pg-kysely@0.1.34": {
+      "integrity": "sha512-6xuhRb1LPXFIyGVcjMd0lTsOspQIt42pDhUkYniCdUQFNj5FQafEhy9mofkBtm8ZCMR00uyXsX4q7dsOaTLL5A==",
       "dependencies": [
         "effect",
         "kysely",
         "pg"
       ],
-      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.33.tgz"
+      "tarball": "https://npm.jsr.io/~/11/@jsr/databrill__core-pg-kysely/0.1.34.tgz"
     },
     "@modelcontextprotocol/sdk@1.32.2_zod@4.6.7": {
       "integrity": "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw==",
@@ -728,7 +728,7 @@
       "dependencies": [
         "npm:@effect/platform-node-shared@4.1.7",
         "npm:@effect/platform-node@4.1.7",
-        "npm:@jsr/databrill__core-pg-kysely@~0.1.33",
+        "npm:@jsr/databrill__core-pg-kysely@~0.1.34",
         "npm:@modelcontextprotocol/sdk@^1.32.2",
         "npm:@types/luxon@^3.7.6",
         "npm:@types/node@26.6.12",

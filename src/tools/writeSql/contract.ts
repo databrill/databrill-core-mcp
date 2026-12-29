@@ -37,12 +37,11 @@ export const writeSqlTool = {
 	access: "write" as const,
 	description:
 		"Run one write statement against this workspace's brand configuration tables (the brand_config_* " +
-		"tables: product families, ASIN-to-family and SKU mapping, the ontology, effective-dated attributes, and " +
-		"search-term categories and rules, and spend aims). " +
-		"Pass values in params and write $1, $2, … for them in sql; quoted literals work too. " +
-		"The statement commits " +
-		"only if the workspace's write role has been granted on the target table; pipeline data tables " +
-		`are refused by Postgres. Runs with a ${STATEMENT_TIMEOUT_MS}ms statement timeout and returns the ` +
+		"tables: product families, ASIN-to-family and SKU mapping, the ontology, effective-dated attributes, " +
+		"search-term categories and rules, spend aims, harvest and negate rules, notes, and the history of changes to " +
+		"these tables). Pass values in params and write $1, $2, … for them in sql; quoted literals work too. " +
+		"The statement commits only if the workspace's write role has been granted on the target " +
+		`table; pipeline data tables are refused by Postgres. Runs with a ${STATEMENT_TIMEOUT_MS}ms statement timeout and returns the ` +
 		"command tag, how many rows the statement affected, and its RETURNING rows — capped at " +
 		`${MAX_ROW_LIMIT} rows and by the ${MAX_RESULT_BYTES}-byte size of the compact JSON response ` +
 		"(metadata included). A cap bounds only what comes back: the statement always runs and commits in " +
