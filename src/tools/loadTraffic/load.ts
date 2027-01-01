@@ -20,6 +20,7 @@ import { Array, Effect, Order, Result } from "effect";
 import type postgres from "postgres";
 import type { DateInterval } from "../../DateInterval.ts";
 import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import {
 	type LoadTrafficParams,
@@ -159,12 +160,13 @@ function compareTrafficRows(left: TrafficRow, right: TrafficRow, groupBy: Traffi
  *
  * @param params - The tool's input. A `when` that is a duration alone ends on the latest day every selected
  * marketplace has data for.
- * @param sql - The tenant connection.
+ * @param pool - The tenant connection.
  * @returns The rows with their store and product context, or an error for input the tool does not accept, stores or
  * products that resolve to nothing, and a failed read.
  */
-export function loadTraffic(params: LoadTrafficParams, sql: postgres.Sql): Effect.Effect<LoadTrafficResult, Error> {
+export function loadTraffic(params: LoadTrafficParams, pool: postgres.Sql): Effect.Effect<LoadTrafficResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		if (!params.stores) {
 			return yield* Effect.fromResult(fail("stores is required"));
 		}

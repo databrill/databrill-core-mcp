@@ -13,20 +13,22 @@
  * The one driver trap this module exists to close: postgres.js `unsafe(string,
  * args = [], options = {})` sets `simple: 'simple' in options ? options.simple
  * : args.length === 0`, so a bare `sql.unsafe(query)` selects the SIMPLE query
- * protocol — which happily EXECUTES STACKED STATEMENTS. Every statement here is
+ * protocol — which happily EXECUTES STACKED STATEMENTS. Every statement of a caller is
  * therefore run through `.cursor(...)`, which sets `this.options.simple = false`
  * and forces the EXTENDED protocol, where `SELECT 1; SELECT 2` is rejected by
  * Postgres with `42601`. That holds with or without bound values; how values are
- * bound is in `sqlParams.ts`. There is deliberately NO fetch-all path in this module:
- * a plain `await sql.unsafe(text)` would silently reopen the trap.
+ * bound is in `sqlParams.ts`. There is deliberately NO fetch-all path for a caller's
+ * statement: a plain `await sql.unsafe(text)` would silently reopen the trap.
  */
 
+import type { CanonicalQueryRunner } from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect, Result } from "effect";
 import { authoredError, isAuthoredError } from "./authoredError.ts";
 import { tryOrOperationError, tryPromiseOrOperationError } from "./effectErrors.ts";
 import { runPostgresJsTransaction } from "./runPostgresJsTransaction.ts";
 import { bindSqlParams, type SqlInput } from "./sqlParams.ts";
 import type { Sql, TransactionSql } from "postgres";
+import { ToolCallRemainingMs } from "./ToolCallRemainingMs.ts";
 import type { McpToolHooks } from "./toolHooks.ts";
 
 /** Which cap stopped accumulation, when one did. */
@@ -36,9 +38,10 @@ export type TruncationCap = "rows" | "bytes";
 export type SqlRow = Record<string, unknown>;
 
 /**
- * Per-call statement timeout, in milliseconds. A validated integer CONSTANT —
+ * The longest one statement of a SQL tool may run, in milliseconds. A CONSTANT —
  * it is never taken from caller input, and no tool input schema accepts a
- * timeout. 15s leaves ample headroom under the hosted maximum call lifetime.
+ * timeout. A call that has less time left sets that instead: see
+ * {@link statementTimeoutStatement}.
  */
 export const STATEMENT_TIMEOUT_MS = 15_000;
 
@@ -57,6 +60,9 @@ export const MAX_ROW_LIMIT = 1000;
  * tool result — the `meta` object, the `data` array and its punctuation — as
  * `encodeToolResult` produces it. Not over `data` alone, and not over the JSON-RPC
  * frame that carries the text, whose escaping is the transport's business.
+ *
+ * The SQL tools stop adding rows before their result reaches it. `toolResponse.ts`
+ * applies the same number to the text of every tool response, errors included.
  */
 export const MAX_RESULT_BYTES = 2 * 1024 * 1024;
 
@@ -66,11 +72,10 @@ const CURSOR_CHUNK_ROWS = 100;
 /**
  * A stand-in for `meta.command` while a byte reserve is computed, which happens
  * BEFORE the statement runs and its tag is known. postgres.js takes the tag from
- * Postgres's `CommandComplete` with the trailing counts stripped
- * (`node_modules/postgres/src/connection.js:590-600`), so it is one of Postgres's
- * own command tags; the longest of those is `CREATE MATERIALIZED VIEW`, at 24
- * characters. 64 covers every tag with room to spare, and costs 64 bytes of a
- * 2 MiB cap.
+ * Postgres's `CommandComplete` with the trailing counts stripped, so it is one of
+ * Postgres's own command tags; the longest of those is `CREATE MATERIALIZED VIEW`,
+ * at 24 characters. 64 covers every tag with room to spare, and costs 64 bytes of
+ * a 2 MiB cap.
  *
  * Shared by `executeSql` and `writeSql`, which derive their own reserves over
  * their own `meta` shapes but bound this one field with the same Postgres fact.
@@ -83,6 +88,11 @@ export const COMMAND_TAG_RESERVE = "x".repeat(64);
  * so their text NEVER reaches the client.
  */
 const OPAQUE_FAILURE = "The database connection failed before the statement completed.";
+
+/** What a write reports when its connection fails after the statement ran, so while it was being committed. */
+const COMMIT_OUTCOME_UNKNOWN =
+	"The database connection failed while the write was being committed, so it may or may not have been applied. " +
+	"Read the affected rows before running the statement again.";
 
 export interface RowBudget {
 	readonly rowLimit: number;
@@ -153,9 +163,10 @@ const encoder = new TextEncoder();
 
 /**
  * Encode a tool result as the text the client receives: COMPACT JSON, no indent
- * argument. This is the ONLY place an MCP tool result becomes text, and every
- * byte number below is measured through it, so the number the cap is defined over
- * and the number that is actually produced cannot be two different things.
+ * argument. This is the ONLY place an MCP tool result becomes text. Every byte
+ * number below is measured through it, and `toolResponse.ts` measures the text it
+ * returns, so the number the cap is defined over and the number that is actually
+ * produced cannot be two different things.
  *
  * They were. Indentation costs two spaces per nesting level on every line, so it
  * is unbounded in the DEPTH of a value rather than its size: a thousand rows each
@@ -296,10 +307,11 @@ export function truncationNotice(
 	keptRowCount: number,
 ): string | null {
 	if (truncatedBy === "rows") {
-		return (
-			`Truncated at the ${budget.rowLimit}-row cap: more rows match. ` +
-			`Narrow the query, aggregate, or raise limit (maximum ${MAX_ROW_LIMIT}).`
-		);
+		const advice =
+			budget.rowLimit < MAX_ROW_LIMIT
+				? `Narrow the query, aggregate, or raise limit (maximum ${MAX_ROW_LIMIT}).`
+				: "Narrow the query or aggregate.";
+		return `Truncated at the ${budget.rowLimit}-row cap: more rows match. ${advice}`;
 	}
 	if (truncatedBy === "bytes") {
 		if (keptRowCount === 0) {
@@ -414,31 +426,79 @@ export function rethrowRedacted(err: unknown): Result.Result<never, Error> {
 	return Result.fail(redactedError(err));
 }
 
-function redactedError(err: unknown): Error {
+/** The redacted form of a database failure, with the failure itself as its cause. */
+export function redactedError(err: unknown): Error {
 	return isAuthoredError(err) ? err : new Error(formatSqlError(describeSqlError(err)), { cause: err });
 }
 
 /**
- * `SET LOCAL statement_timeout` built from the validated constant. The value is
- * interpolated because Postgres does not accept a bind parameter in `SET`; it is
- * a module constant re-validated here, never anything a caller supplied.
+ * `SET LOCAL statement_timeout` for a statement that may run `limitMs`, in a call
+ * that has `remainingMs` left: the shorter of the two.
+ *
+ * Fails for a call with no time left. PostgreSQL reads a timeout of 0 as no limit
+ * at all, so an overdue call must never reach it. The value is interpolated because
+ * Postgres does not accept a bind parameter in `SET`; no caller supplies either number.
  */
-export function statementTimeoutStatement(): Result.Result<string, Error> {
-	return Result.gen(function* () {
-		if (!Number.isInteger(STATEMENT_TIMEOUT_MS) || STATEMENT_TIMEOUT_MS <= 0) {
-			return yield* fail("statement timeout must be a positive whole number of milliseconds");
-		}
-		return `SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`;
-	});
+export function statementTimeoutStatement(limitMs: number, remainingMs: number): Result.Result<string, Error> {
+	if (remainingMs <= 0) {
+		return Result.fail(authoredError("No time was left to run the next statement, so it was not run."));
+	}
+	return Result.succeed(`SET LOCAL statement_timeout = ${Math.ceil(Math.min(limitMs, remainingMs))}`);
 }
 
 /**
- * Run a code-authored statement whose rows are not wanted (`SET LOCAL …`,
- * `SET TRANSACTION READ WRITE`). Goes through `.cursor` like everything else so
- * this module has no simple-protocol call site at all.
+ * Run one statement in the open transaction `tx`, for `limitMs` or for what the tool call has left at that
+ * moment, whichever is shorter. Every statement goes through here on its own, because a limit set once
+ * for a transaction would let its later statements run past the call's deadline.
  */
-function executeUnit(tx: TransactionSql, statement: string): Effect.Effect<void, Error> {
-	return Effect.asVoid(tryPromiseOrOperationError(() => tx.unsafe<SqlRow[]>(statement).cursor(1, () => {})));
+export function runLimitedStatement<Rows>(
+	tx: TransactionSql,
+	limitMs: number,
+	statement: (tx: TransactionSql) => PromiseLike<Rows>,
+): Effect.Effect<Rows, Error> {
+	return Effect.gen(function* () {
+		const remainingMs = yield* ToolCallRemainingMs;
+		const setTimeLimit = yield* Effect.fromResult(statementTimeoutStatement(limitMs, remainingMs()));
+		// Sent together, which saves round trips. PostgreSQL runs them in order, and if the first
+		// failed, the transaction would be aborted and the second refused. postgres.js sends a
+		// query when it is first awaited, so `execute` puts the limit first even if `statement`
+		// returns a query it has already sent.
+		const [, rows] = yield* tryPromiseOrOperationError(() =>
+			Promise.all([tx.unsafe(setTimeLimit).execute(), statement(tx)]),
+		);
+		return rows;
+	});
+}
+
+/** Runs one statement of a transaction with its own time limit. */
+export type LimitedStatementRunner = <Rows>(
+	statement: (tx: TransactionSql) => PromiseLike<Rows>,
+) => Effect.Effect<Rows, Error>;
+
+/**
+ * The runner a loader hands to `runCompiled`, the shared resolvers and the canonical readers: each
+ * query goes through `runStatement`, within the time the tool call has left.
+ */
+export function makeLimitedQueryRunner(runStatement: LimitedStatementRunner): Effect.Effect<CanonicalQueryRunner> {
+	return Effect.map(Effect.context<never>(), (context) => ({
+		unsafe<Rows extends unknown[]>(query: string, parameters?: readonly unknown[]): PromiseLike<Rows> {
+			// The runner's contract is a Promise, so the statement leaves the caller's Effect here and
+			// takes its context along.
+			return Effect.runPromiseWith(context)(
+				runStatement((tx) => {
+					const runner: CanonicalQueryRunner = tx;
+					return runner.unsafe<Rows>(query, parameters);
+				}),
+			);
+		},
+	}));
+}
+
+/** Run `SET TRANSACTION READ WRITE`, through `.cursor` like the caller's statement. */
+function promoteToReadWrite(tx: TransactionSql): Effect.Effect<void, Error> {
+	return Effect.asVoid(
+		tryPromiseOrOperationError(() => tx.unsafe<SqlRow[]>("SET TRANSACTION READ WRITE").cursor(1, () => {})),
+	);
 }
 
 /**
@@ -462,45 +522,43 @@ function assertIdentity(tx: TransactionSql, hooks: McpToolHooks | undefined): Ef
 }
 
 /**
- * Open a READ ONLY transaction with the timeout set and the binding frontend's
- * identity assertion run FIRST, then hand the transaction to `body`.
+ * Open a READ ONLY transaction with the binding frontend's identity assertion run FIRST,
+ * then hand `body` the runner for its statements, each with its own time limit.
  *
- * Every read tool goes through this — including `listTables` and `describeTable`,
- * which have no caller SQL to guard but must still make their read and the
- * identity assertion share ONE transaction. Under transaction pooling an
+ * Every read tool of the SQL surface goes through this — including `listTables` and
+ * `describeTable`, which have no caller SQL to guard but must still make their read and
+ * the identity assertion share ONE transaction — and so does `loadSearchTerms`. The other
+ * metric loaders run each statement through `runLoaderStatement`. Under transaction pooling an
  * assertion on a separate round trip proves nothing about the connection the
  * read then lands on.
  */
-export function withReadTransaction<T, E, R>(
+export function withReadTransaction<T, E extends Error, R>(
 	sql: Sql,
 	hooks: McpToolHooks | undefined,
-	body: (tx: TransactionSql) => Effect.Effect<T, E, R>,
+	body: (runStatement: LimitedStatementRunner) => Effect.Effect<T, E, R>,
 ): Effect.Effect<T, E | Error, R> {
 	return runPostgresJsTransaction(sql, "read only", (tx) =>
 		Effect.gen(function* () {
 			yield* assertIdentity(tx, hooks);
-			yield* executeUnit(tx, yield* Effect.fromResult(statementTimeoutStatement()));
-			return yield* body(tx);
+			return yield* body((statement) => runLimitedStatement(tx, STATEMENT_TIMEOUT_MS, statement));
 		}),
 	).pipe(Effect.mapError(redactedError));
 }
 
 /**
- * The rows the driver parsed but never handed to the cursor callback, if any.
+ * The rows of a resolved cursor that its callback was not handed.
+ *
+ * postgres.js hands the callback every chunk, the last included, whatever the
+ * command tag, and then resolves with that last chunk, or with an empty result when
+ * the last chunk was a full one. So this adds nothing: returning the rows of
+ * `final` again would DOUBLE-COUNT a partial last chunk. The discriminator is
+ * object identity, never `count`.
  *
  * `final` is `unknown` on purpose. postgres.js types a resolved cursor as
- * `ExecutionResult<T> = [] & ResultQueryMeta<…>`
- * (`node_modules/postgres/types/index.d.ts:597`) — an EMPTY TUPLE intersected
+ * `ExecutionResult<T> = [] & ResultQueryMeta<…>` — an EMPTY TUPLE intersected
  * with metadata — while at runtime it is a `Result`, which extends `Array` and
- * holds rows (`node_modules/postgres/src/result.js:1-11`). Indexing the published
- * type is an error, so this narrows through `unknown` with `Array.isArray`
- * instead of asserting.
- *
- * The identity check against `delivered` is the whole point of the helper: when
- * the command tag carries a row count, the driver hands the callback the very
- * object it then resolves with, so returning those rows again would DOUBLE-COUNT
- * the last chunk of every ordinary `SELECT`. The discriminator is object
- * identity, never `count`.
+ * holds rows. Indexing the published type is an error, so this narrows through
+ * `unknown` with `Array.isArray` instead of asserting.
  */
 export function residualRows(final: unknown, delivered: readonly SqlRow[] | null): readonly SqlRow[] {
 	if (!Array.isArray(final) || final === delivered) {
@@ -513,9 +571,9 @@ export function residualRows(final: unknown, delivered: readonly SqlRow[] | null
  * The Postgres command tag off a resolved cursor, or `null` when there is none.
  *
  * Read through `fieldOf` rather than the declared `command: string`, because the
- * type overstates it: an early stop resolves from `CloseComplete`
- * (`node_modules/postgres/src/connection.js:852-855`) before `CommandComplete`
- * has set the tag, so the tag really can be absent.
+ * type overstates it: a cursor stopped early with `sql.CLOSE` resolves with an
+ * empty result, before `CommandComplete` has set the tag, so the tag really can be
+ * absent.
  */
 function commandTag(final: unknown): string | null {
 	const command = fieldOf(final, "command");
@@ -536,55 +594,43 @@ export function runReadStatement(
 	budget: RowBudget,
 	hooks?: McpToolHooks,
 ): Effect.Effect<ReadExecution, Error> {
-	return withReadTransaction(sql, hooks, (tx) =>
+	return withReadTransaction(sql, hooks, (runStatement) =>
 		Effect.gen(function* () {
-			const bound = yield* bindSqlParams(tx, input);
+			const bound = yield* bindSqlParams(sql, runStatement, input);
 			const accumulator = createRowAccumulator(budget);
 			let delivered: readonly SqlRow[] | null = null;
 			let stopped = false;
-			// The CALLBACK form of `.cursor`, deliberately, and three things depend on it.
+			// The CALLBACK form of `.cursor`, deliberately: it returns the resolved value,
+			// from which the command tag is read.
 			//
-			// NOT the async-iterator form: it replaces the query's own resolver with one
-			// that throws its argument away (`node_modules/postgres/src/query.js:99`), and
-			// that argument is the `Result` holding the final partial chunk. Rows that
-			// crossed the wire and were parsed were then discarded inside the driver.
+			// NOT the async-iterator form: it ends with `done` alone, so the resolved value,
+			// and the command tag with it, is out of reach.
 			//
-			// NOT `.forEach`, which looks like the simpler fix and is not: `Query.forEach`
-			// (`node_modules/postgres/src/query.js:123-127`) does NOT set
-			// `options.simple = false` the way `.cursor` does at :75. With a bare
+			// NOT `.forEach`, which looks simpler and is not: `Query.forEach` does NOT set
+			// `options.simple = false` the way `.cursor` does. With a bare
 			// `sql.unsafe(text)` that puts the statement back on the SIMPLE query protocol
 			// and reopens the stacked-statement execution this module exists to close (see
 			// the module header). It also has no way to stop early, so both caps would only
 			// apply after the whole result set had crossed the wire.
-			const final = yield* tryPromiseOrOperationError(() =>
+			const final = yield* runStatement((tx) =>
 				tx.unsafe<SqlRow[]>(input.statement, bound).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
 					delivered = chunk;
 					if (Result.getOrThrowWith(accumulator.add(chunk), (error) => error)) {
 						return undefined;
 					}
 					stopped = true;
-					// `sql.CLOSE` is the driver's documented stop sentinel
-					// (`node_modules/postgres/src/index.js:73`). Returning it takes the same
-					// `Close(portal)` path the async iterator's `return()` used, so stopping at
-					// a cap is unchanged in timing and in chunk granularity.
+					// `sql.CLOSE` is the driver's documented stop sentinel. Returning it closes the
+					// portal, so no chunk after this one crosses the wire.
 					return sql.CLOSE;
 				}),
 			);
-			// postgres.js hands the LAST partial chunk to the cursor callback only when the
-			// command tag carries a row count (`connection.js:611-614`, `result.count &&
-			// query.cursorFn(result)`). Postgres appends a count to `SELECT`, `INSERT`,
-			// `UPDATE`, `DELETE`, `MERGE`, `MOVE`, `FETCH` and `COPY` and to nothing else,
-			// so utility statements — `EXPLAIN`, `SHOW` — lost their trailing rows entirely
-			// while the result still claimed to be complete.
-			//
-			// `stopped` is required, not defensive: `CloseComplete`
-			// (`connection.js:852-855`) also resolves with a row-bearing `Result`, so
-			// appending after an early stop could carry the result PAST the cap that
-			// stopped it.
+			// The callback receives every chunk, the last included, whatever the command
+			// tag, and the resolved value is that last chunk or empty, so `residualRows`
+			// adds nothing. After an early stop the resolved value is empty too.
 			//
 			// The residual goes through `accumulator.add` like every other chunk and never
-			// straight onto the rows array, so both caps — and any whole-payload accounting
-			// the accumulator grows later — apply to it exactly as they do to the rest.
+			// straight onto the rows array, so both caps apply to it exactly as they do to
+			// the rest.
 			if (!stopped) {
 				yield* Effect.fromResult(accumulator.add(residualRows(final, delivered)));
 			}
@@ -599,10 +645,9 @@ export function runReadStatement(
  *
  * The tag ALONE is last-chunk-only whenever the statement returned rows: when a
  * portal is resumed, Postgres's `CommandComplete` counts only the rows the LAST
- * `Execute` retrieved, and postgres.js discards each earlier `Result`
- * (`node_modules/postgres/src/connection.js:845`, `result = new Result()` after
- * every `PortalSuspended`), so `result.count` is the size of the final partial
- * chunk rather than the statement's total.
+ * `Execute` retrieved, and postgres.js resolves with the last chunk's `Result`
+ * alone, so `result.count` is the size of the final partial chunk rather than the
+ * statement's total.
  *
  * `rowsSeen` is every row the cursor callback was handed, INCLUDING the ones a
  * tripped cap declined to keep — which is why bounding the result and repairing
@@ -632,6 +677,10 @@ function rowsAffected(tagCount: number, rowsSeen: number): number | null {
  * The promotion is needed because the role's `default_transaction_read_only` is
  * a DEFAULT, not a lock. It is not what makes the write safe: the write is
  * bounded by what the role has been granted and by nothing in this file.
+ *
+ * A Postgres error, a timeout included, means the transaction was rolled back. When the
+ * connection is lost after the statement ran, no one can tell whether the commit
+ * happened, and the error says so.
  */
 export function runWriteStatement(
 	sql: Sql,
@@ -639,57 +688,66 @@ export function runWriteStatement(
 	budget: RowBudget,
 	hooks?: McpToolHooks,
 ): Effect.Effect<WriteExecution, Error> {
-	return runPostgresJsTransaction(sql, "", (tx) =>
-		Effect.gen(function* () {
-			// The promotion comes first: `SET TRANSACTION` is only legal before the
-			// transaction has run a query, and the identity assertion is a query.
-			yield* executeUnit(tx, "SET TRANSACTION READ WRITE");
-			yield* assertIdentity(tx, hooks);
-			yield* executeUnit(tx, yield* Effect.fromResult(statementTimeoutStatement()));
-			const bound = yield* bindSqlParams(tx, input);
-			const accumulator = createRowAccumulator(budget);
-			let delivered: readonly SqlRow[] | null = null;
-			let rowsSeen = 0;
-			const result = yield* tryPromiseOrOperationError(() =>
-				tx.unsafe<SqlRow[]>(input.statement, bound).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
-					delivered = chunk;
-					rowsSeen += chunk.length;
-					// `undefined`, ALWAYS — never `sql.CLOSE`, which is what the read path
-					// returns at its cap. The two paths stop differently on purpose. A read
-					// has nothing left to finish, so closing its portal costs nothing; closing
-					// the portal of an `INSERT … RETURNING` stops the statement MID-EXECUTION
-					// and the transaction then commits whatever ran. A caller who asked to
-					// insert 10000 rows would get some prefix of them written and a receipt
-					// calling the result merely truncated — the worst outcome this change can
-					// have, and it is one returned value away.
-					//
-					// So the callback keeps being called for every remaining chunk, the portal
-					// drains, the statement completes and commits exactly once, and the rows
-					// past the cap cost only the chunk they arrived in. `add`'s `false` is
-					// ignored deliberately: it says "stop KEEPING", not "stop reading".
-					Result.getOrThrowWith(accumulator.add(chunk), (error) => error);
-					return undefined;
-				}),
-			);
-			// The identical lost-last-chunk defect and the identical double-count hazard
-			// as the read path: see `runReadStatement` for the mechanism, for why the
-			// discriminator is object identity rather than `count`, and for why
-			// `.forEach` is not the simpler fix.
-			//
-			// The residual goes through `accumulator.add` like every other chunk and never
-			// straight onto a rows array. Pushing it unguarded past a tripped cap is the
-			// specific way a capped result would exceed the budget it just reported. No
-			// `stopped` guard is needed the way the read path needs one: nothing stops
-			// here, and the accumulator refuses rows past its cap by itself.
-			const residual = residualRows(result, delivered);
-			rowsSeen += residual.length;
-			yield* Effect.fromResult(accumulator.add(residual));
-			return {
-				command: result.command,
-				rowsAffected: rowsAffected(result.count, rowsSeen),
-				rows: accumulator.rows(),
-				truncatedBy: accumulator.truncatedBy(),
-			};
-		}),
-	).pipe(Effect.mapError(redactedError));
+	return Effect.suspend(() => {
+		let hasRun = false;
+		return runPostgresJsTransaction(sql, "", (tx) =>
+			Effect.gen(function* () {
+				// The promotion comes first: `SET TRANSACTION` is only legal before the
+				// transaction has run a query, and the identity assertion is a query.
+				yield* promoteToReadWrite(tx);
+				yield* assertIdentity(tx, hooks);
+				const runStatement: LimitedStatementRunner = (statement) =>
+					runLimitedStatement(tx, STATEMENT_TIMEOUT_MS, statement);
+				const bound = yield* bindSqlParams(sql, runStatement, input);
+				const accumulator = createRowAccumulator(budget);
+				let delivered: readonly SqlRow[] | null = null;
+				let rowsSeen = 0;
+				const result = yield* runStatement((tx) =>
+					tx.unsafe<SqlRow[]>(input.statement, bound).cursor(CURSOR_CHUNK_ROWS, (chunk) => {
+						delivered = chunk;
+						rowsSeen += chunk.length;
+						// `undefined`, ALWAYS — never `sql.CLOSE`, which is what the read path
+						// returns at its cap. The two paths stop differently on purpose. A read
+						// has nothing left to finish, so closing its portal costs nothing; closing
+						// the portal of an `INSERT … RETURNING` stops the statement MID-EXECUTION
+						// and the transaction then commits whatever ran. A caller who asked to
+						// insert 10000 rows would get some prefix of them written and a receipt
+						// calling the result merely truncated — the worst outcome this change can
+						// have, and it is one returned value away.
+						//
+						// So the callback keeps being called for every remaining chunk, the portal
+						// drains, the statement completes and commits exactly once, and the rows
+						// past the cap cost only the chunk they arrived in. `add`'s `false` is
+						// ignored deliberately: it says "stop KEEPING", not "stop reading".
+						Result.getOrThrowWith(accumulator.add(chunk), (error) => error);
+						return undefined;
+					}),
+				);
+				// As on the read path, the resolved value holds no row that the callback did not
+				// receive, so `residualRows` adds nothing: see `runReadStatement`, also for why
+				// the callback form and not `.forEach`.
+				//
+				// The residual goes through `accumulator.add` like every other chunk and never
+				// straight onto a rows array, and the accumulator refuses rows past its cap by
+				// itself. No `stopped` condition is needed here, because nothing stops the cursor.
+				const residual = residualRows(result, delivered);
+				rowsSeen += residual.length;
+				yield* Effect.fromResult(accumulator.add(residual));
+				hasRun = true;
+				return {
+					command: result.command,
+					rowsAffected: rowsAffected(result.count, rowsSeen),
+					rows: accumulator.rows(),
+					truncatedBy: accumulator.truncatedBy(),
+				};
+			}),
+		).pipe(Effect.mapError((error) => writeError(error, hasRun)));
+	});
+}
+
+/** What a failed write reports. `hasRun` is whether the statement had finished, so that only the commit was left. */
+export function writeError(error: unknown, hasRun: boolean): Error {
+	return hasRun && describeSqlError(error).code === null
+		? new Error(COMMIT_OUTCOME_UNKNOWN, { cause: error })
+		: redactedError(error);
 }

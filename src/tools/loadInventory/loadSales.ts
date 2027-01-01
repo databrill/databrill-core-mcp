@@ -5,12 +5,12 @@
 import {
 	type AmazonOrdersResult,
 	type AmazonReportSalesAndTrafficResult,
+	type CanonicalQueryRunner,
 	type createCanonicalQueryBuilder,
 	loadAmazonOrders,
 	loadAmazonReportSalesAndTraffic,
 } from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect } from "effect";
-import type { Sql } from "postgres";
 import { calcCompleteSum, calcSalesWindow } from "../../inventoryRunway.ts";
 import type { ResolvedStore } from "../../resolveStores.ts";
 import { addDaysToIsoDate } from "../loadAmazonFbaStockouts/loadStockoutsFromFbaLedger.ts";
@@ -29,7 +29,7 @@ export interface StoreSales {
 
 /** Load one store's units. Without a covered window, the dates are the `days` completed days nothing covers. */
 export function loadStoreSales(input: {
-	readonly sql: Sql;
+	readonly sql: CanonicalQueryRunner;
 	readonly db: ReturnType<typeof createCanonicalQueryBuilder>;
 	readonly readOptional: ReadOptional;
 	readonly store: ResolvedStore;

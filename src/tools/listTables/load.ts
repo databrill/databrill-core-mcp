@@ -27,7 +27,6 @@
  */
 
 import { Effect } from "effect";
-import { tryPromiseOrOperationError } from "../../effectErrors.ts";
 import type { Sql } from "postgres";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import { withReadTransaction } from "../../sqlGuardrails.ts";
@@ -42,18 +41,18 @@ interface DbTableRow {
 
 export function listTables(sql: Sql, hooks?: McpToolHooks): Effect.Effect<ListTablesResult, Error> {
 	return Effect.gen(function* () {
-		return yield* withReadTransaction(sql, hooks, (tx) =>
+		return yield* withReadTransaction(sql, hooks, (runStatement) =>
 			Effect.gen(function* () {
-				const schemaRows = yield* tryPromiseOrOperationError(
-					() =>
+				const schemaRows = yield* runStatement(
+					(tx) =>
 						tx<Array<{ readonly schemas: readonly string[] }>>`
 			SELECT current_schemas(false) AS "schemas"
 		`,
 				);
-				const schemas = schemaRows[0]?.schemas ?? [];
+				const schemas = schemaRows.flatMap((row) => row.schemas);
 
-				const rows = yield* tryPromiseOrOperationError(
-					() =>
+				const rows = yield* runStatement(
+					(tx) =>
 						tx<DbTableRow[]>`
 			SELECT
 				"table_schema" AS "schema",
@@ -69,7 +68,7 @@ export function listTables(sql: Sql, hooks?: McpToolHooks): Effect.Effect<ListTa
 					.filter((row) => isSupportedTableName(row.name))
 					.filter((row) => !isHiddenBookkeepingTableName(row.name))
 					.map((row) => ({ schema: row.schema, name: row.name, type: row.type }));
-				return { meta: { schemas: [...schemas], tableCount: data.length }, data };
+				return { meta: { schemas, tableCount: data.length }, data };
 			}),
 		);
 	});

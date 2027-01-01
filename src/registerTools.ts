@@ -17,6 +17,8 @@
  * cached at registration time — a hosted session's workspace set can change mid-session.
  * A workspace-scoped frontend can instead pass `options.discoveryDirectory` with
  * no routing directory to expose `listWorkspaces` without a `wsid` tool argument.
+ *
+ * Every result and every error of a call leaves through `toolResponse.ts`, which limits their size.
  */
 
 import { Effect, Result } from "effect";
@@ -28,6 +30,7 @@ import {
 	CallToolRequestSchema,
 	type CallToolResult,
 	ListToolsRequestSchema,
+	type RequestId,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { Sql } from "postgres";
 import {
@@ -41,13 +44,23 @@ import {
 } from "./workspaceRegistry.ts";
 import { tools } from "./contract.ts";
 import type { McpTool, McpToolAccess } from "./contract.ts";
-import { encodeToolResult } from "./sqlGuardrails.ts";
+import { ToolCallRemainingMs } from "./ToolCallRemainingMs.ts";
+import { untilDeadline } from "./untilDeadline.ts";
 import type { McpToolHooks } from "./toolHooks.ts";
+import {
+	completedToolResponse,
+	describeCommittedWrite,
+	failedToolResponse,
+	rejectWithBoundedError,
+	type ToolResponse,
+} from "./toolResponse.ts";
 
 export type { McpToolAccess } from "./contract.ts";
 export type { McpToolHooks } from "./toolHooks.ts";
 
 const LIST_WORKSPACES = "listWorkspaces";
+const LIST_WORKSPACES_NARROWING_ADVICE =
+	"This tool has no way to narrow the request. An operator can provide a connection with fewer workspaces.";
 /** Shared name for registration and hosted control-operation classification. */
 export const SUBMIT_FEEDBACK_TOOL = "submitFeedback";
 
@@ -76,6 +89,26 @@ const feedbackTool = (maxMessageLength: number) => ({
 		additionalProperties: false,
 	},
 });
+
+/** The MCP answer to a call: the response of its work, or a tool error when the work failed in time. */
+function answer(work: Effect.Effect<ToolResponse, Error>, access: McpToolAccess): Effect.Effect<ToolResponse, Error> {
+	return Effect.catch(work, (error) => Effect.fromResult(failedToolResponse(error, access)));
+}
+
+/** How a frontend that limits and counts running tool calls follows one of them. */
+export interface ToolCallTracking {
+	/**
+	 * Milliseconds until the call must stop; 0 or less once it is overdue. An overdue call starts no statement, and
+	 * its running statement is ended by PostgreSQL. It answers with an error once its work has ended.
+	 */
+	readonly remainingMs: () => number;
+	/** Aborting it ends the call before its next statement. */
+	readonly signal: AbortSignal;
+	/** Runs once, with the connection `getSql` chose, before the call sends anything on it. */
+	readonly onConnection: (sql: Sql) => void;
+	/** Runs once, when the call and all its database work have ended, whatever the outcome. */
+	readonly onSettled: () => void;
+}
 
 /** What a binding frontend needs to know about a tool BEFORE it dispatches the call. */
 export interface McpToolInfo {
@@ -124,6 +157,12 @@ export interface RegisterToolsOptions {
 	 * workspace-scoped connection omit it and every hook is a no-op.
 	 */
 	readonly getHooks?: (args: Record<string, unknown>, access: McpToolAccess) => McpToolHooks;
+	/**
+	 * Called when a tool call starts, before anything else of it runs. A failure ends the call at once. It returns
+	 * its failures and never throws: the response limit does not cover an error it throws. A frontend that omits it
+	 * gives calls no deadline; each statement still has its own time limit.
+	 */
+	readonly beginCall?: (requestId: RequestId) => Result.Result<ToolCallTracking, Error>;
 }
 
 /** Add a required `wsid` enum property to a tool's input schema (non-destructively). */
@@ -234,22 +273,51 @@ export function registerTools(
 
 		server.setRequestHandler(
 			CallToolRequestSchema,
-			(req: CallToolRequest, extra: { readonly signal: AbortSignal }) =>
-				runEffectPromiseExit(dispatch(req), { signal: extra.signal }).then(exitValue),
+			(req: CallToolRequest, extra: { readonly requestId: RequestId; readonly signal: AbortSignal }) => {
+				if (options.beginCall === undefined) {
+					return runEffectPromiseExit(dispatch(req, null), { signal: extra.signal })
+						.then(exitValue)
+						.catch(rejectWithBoundedError);
+				}
+				const begun = options.beginCall(extra.requestId);
+				if (Result.isFailure(begun)) {
+					return rejectWithBoundedError(begun.failure);
+				}
+				const call = begun.success;
+				const signal = AbortSignal.any([extra.signal, call.signal]);
+				// An aborted call has no time left. A loader's statement that still waits for a connection reads this
+				// when its turn comes, because the interruption cannot take it out of the driver's queue.
+				const remainingMs = () => (signal.aborted ? 0 : call.remainingMs());
+				return runEffectPromiseExit(
+					Effect.provideService(dispatch(req, call), ToolCallRemainingMs, remainingMs),
+					{ signal },
+				)
+					.finally(call.onSettled)
+					.then(exitValue)
+					.catch(rejectWithBoundedError);
+			},
 		);
 
-		function dispatch(req: CallToolRequest): Effect.Effect<CallToolResult, Error> {
+		function dispatch(req: CallToolRequest, call: ToolCallTracking | null): Effect.Effect<CallToolResult, Error> {
 			return Effect.gen(function* () {
 				const args = req.params.arguments ?? {};
 
 				if (discoveryDirectory && req.params.name === LIST_WORKSPACES) {
-					const text = yield* Effect.fromResult(encodeToolResult(summarizeConfig(discoveryDirectory)));
-					return { content: [{ type: "text", text }] };
+					const work = Effect.suspend(() =>
+						Effect.fromResult(
+							completedToolResponse(
+								summarizeConfig(discoveryDirectory),
+								"read",
+								LIST_WORKSPACES_NARROWING_ADVICE,
+							),
+						),
+					);
+					return yield* answer(untilDeadline(work, null), "read");
 				}
 
 				if (req.params.name === SUBMIT_FEEDBACK_TOOL && options.submitFeedback) {
 					const { maxMessageLength, submit } = options.submitFeedback;
-					return yield* Effect.gen(function* () {
+					const work = Effect.gen(function* () {
 						const raw = args["message"];
 						if (
 							typeof raw !== "string" ||
@@ -260,16 +328,13 @@ export function registerTools(
 								new Error(`Feedback must contain 1–${maxMessageLength} characters after trimming`),
 							);
 						}
-						const result = yield* submit(raw.trim());
-						const text = yield* Effect.fromResult(encodeToolResult(result));
-						return { content: [{ type: "text" as const, text }] };
-					}).pipe(
-						Effect.catch((err) =>
-							Effect.succeed({
-								content: [{ type: "text" as const, text: `Error: ${err.message}` }],
-								isError: true,
-							}),
-						),
+						// Its requests cannot be cancelled, so an aborted call waits for them before it counts as settled.
+						const result = yield* Effect.uninterruptible(submit(raw.trim()));
+						return yield* Effect.fromResult(completedToolResponse(result, "write"));
+					});
+					return yield* answer(
+						untilDeadline(work, () => "The feedback was submitted, so do not send it again."),
+						"write",
 					);
 				}
 
@@ -277,22 +342,16 @@ export function registerTools(
 				if (tool === undefined || !isAllowedForCall(tool, args, config, options)) {
 					return yield* Effect.fail(new Error(`Unknown tool: ${req.params.name}`));
 				}
-				return yield* Effect.gen(function* () {
-					const access = tool.access ?? "read";
+				const access = tool.access ?? "read";
+				const work = Effect.gen(function* () {
 					const resolve = yield* Effect.fromResult(tryOrOperationError(() => getSql(args, access)));
 					const sql = yield* Result.isResult(resolve) ? Effect.fromResult(resolve) : resolve;
+					call?.onConnection(sql);
 					const hooks = yield* Effect.fromResult(tryOrOperationError(() => options.getHooks?.(args, access)));
 					const result = yield* tool.run(args, sql, hooks);
-					const text = yield* Effect.fromResult(encodeToolResult(result));
-					return { content: [{ type: "text" as const, text }] };
-				}).pipe(
-					Effect.catch((err) =>
-						Effect.succeed({
-							content: [{ type: "text" as const, text: `Error: ${err.message}` }],
-							isError: true,
-						}),
-					),
-				);
+					return yield* Effect.fromResult(completedToolResponse(result, access, tool.narrowingAdvice));
+				});
+				return yield* answer(untilDeadline(work, access === "write" ? describeCommittedWrite : null), access);
 			});
 		}
 	});

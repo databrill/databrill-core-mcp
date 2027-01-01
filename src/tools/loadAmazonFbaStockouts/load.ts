@@ -23,6 +23,7 @@ import { currentDateTime } from "../../currentDateTime.ts";
 import { makeCompositeKey } from "../../makeCompositeKey.ts";
 import { resolveWhenDateInterval } from "../../resolveWhenDateInterval.ts";
 import { runCompiled } from "../../runCompiled.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import { loadStockoutsFromFbaInventoryHistory } from "./loadStockoutsFromFbaInventoryHistory.ts";
 import {
@@ -307,9 +308,10 @@ function calcEpisode(input: {
 /** Load FBA stockout episodes per merchant, marketplace and FNSKU using an injected connection. */
 export function loadAmazonFbaStockouts(
 	params: LoadAmazonFbaStockoutsParams,
-	sql: Sql,
+	pool: Sql,
 ): Effect.Effect<LoadAmazonFbaStockoutsResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		const storesSpec = yield* Effect.fromResult(parseStores(params.stores));
 		const limit = yield* Effect.fromResult(parseLimit(params.limit));
 		const tokens = parseProductTokens(params.products);

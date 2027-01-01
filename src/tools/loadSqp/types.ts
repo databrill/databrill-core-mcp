@@ -9,6 +9,8 @@
  * — see the grain rule in `load.ts`.
  */
 
+import type { TruncationCap } from "../../sqlGuardrails.ts";
+
 export const VALID_SQP_TIME_UNITS = ["WEEK", "MONTH"] as const;
 
 /** Top-N search queries returned when keywordLimit is not given. */
@@ -76,7 +78,17 @@ export interface LoadSqpResult {
 		readonly stores: readonly string[];
 		readonly timeUnit: SqpTimeUnit;
 		readonly periodCount: number;
+		/** Keywords returned. */
 		readonly keywordCount: number;
+		/** The effective keywordLimit. It applies to `keywords` alone; `periods` is always complete. */
+		readonly limit: number;
+		/** Search queries that match the stores, dates and products, before the limit. */
+		readonly totalKeywordCount: number;
+		/** True when the limit left keywords out. */
+		readonly isTruncated: boolean;
+		readonly truncatedBy: Extract<TruncationCap, "rows"> | null;
+		/** What was left out and how to see it; null when every keyword was returned. */
+		readonly notice: string | null;
 	};
 	readonly periods: readonly SqpPeriodRow[];
 	readonly keywords: readonly SqpKeywordRow[];

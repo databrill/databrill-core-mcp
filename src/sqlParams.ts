@@ -3,10 +3,10 @@
  * caller's statement. Both tools use this one implementation.
  *
  * `params` must NEVER go to `tx.unsafe` as they are, although the driver accepts them
- * and most values arrive correctly. postgres.js asks Postgres for the type of each
- * placeholder and serialises the value again by that type, which stores wrong data
+ * and most values arrive correctly. postgres.js takes the type of each placeholder
+ * from Postgres and serialises the value by that type, which stores wrong data
  * without an error: the text `{"a":1}` becomes a JSON string in a `jsonb` column rather
- * than an object, and the text `true` becomes false in a `boolean` column.
+ * than an object.
  *
  * So every value but null is sent as text of type `unknown`, which Postgres reads exactly
  * as it reads a quoted literal: the type's own input function decides what the text
@@ -21,9 +21,9 @@
  */
 
 import { Array as Arr, Effect, Result, Schema } from "effect";
-import type { Parameter, TransactionSql } from "postgres";
+import type { Parameter, Sql } from "postgres";
 import { authoredError } from "./authoredError.ts";
-import { tryPromiseOrOperationError } from "./effectErrors.ts";
+import type { LimitedStatementRunner } from "./sqlGuardrails.ts";
 
 /** One caller statement and the values for its placeholders. */
 export interface SqlInput {
@@ -70,12 +70,17 @@ const UNKNOWN_TYPE_OID = 705;
  *
  * Postgres refuses a wrong number of values itself when the statement runs.
  *
- * @param tx - The transaction the statement will run in
+ * @param sql - Used only to mark each value with its type; nothing runs on it
+ * @param runStatement - Runs the two questions about the types in the transaction the statement will run in
  * @param input - The statement, which is described but never run here, and its values
  * @returns One argument per value. Fails when Postgres cannot describe the statement, or
  *   when a list or an object stands for a placeholder of a type that cannot take it
  */
-export function bindSqlParams(tx: TransactionSql, input: SqlInput): Effect.Effect<(Parameter<string> | null)[], Error> {
+export function bindSqlParams(
+	sql: Sql,
+	runStatement: LimitedStatementRunner,
+	input: SqlInput,
+): Effect.Effect<(Parameter<string> | null)[], Error> {
 	return Effect.gen(function* () {
 		const { params } = input;
 		const texts = params.every(isScalar)
@@ -83,20 +88,23 @@ export function bindSqlParams(tx: TransactionSql, input: SqlInput): Effect.Effec
 			: yield* Effect.fromResult(
 					Result.all(
 						// `zip` stops at the shorter list. With too few values Postgres refuses the statement itself.
-						Arr.zip(params, yield* loadSqlParamTypes(tx, input)).map(([param, type], index) =>
+						Arr.zip(params, yield* loadSqlParamTypes(runStatement, input)).map(([param, type], index) =>
 							paramText(param, type, index + 1),
 						),
 					),
 				);
-		return texts.map((text) => (text === null ? null : tx.typed(text, UNKNOWN_TYPE_OID)));
+		return texts.map((text) => (text === null ? null : sql.typed(text, UNKNOWN_TYPE_OID)));
 	});
 }
 
 /** Ask Postgres for the type of each placeholder. Describing a statement does not run it. */
-function loadSqlParamTypes(tx: TransactionSql, input: SqlInput): Effect.Effect<readonly SqlParamType[], Error> {
+function loadSqlParamTypes(
+	runStatement: LimitedStatementRunner,
+	input: SqlInput,
+): Effect.Effect<readonly SqlParamType[], Error> {
 	return Effect.gen(function* () {
-		// Null is the one value the driver declares without a type, which is what makes Postgres report its own.
-		const { types } = yield* tryPromiseOrOperationError(() =>
+		// Describing a statement needs no values, so every placeholder gets null.
+		const { types } = yield* runStatement((tx) =>
 			tx
 				.unsafe(
 					input.statement,
@@ -104,8 +112,8 @@ function loadSqlParamTypes(tx: TransactionSql, input: SqlInput): Effect.Effect<r
 				)
 				.describe(),
 		);
-		return yield* tryPromiseOrOperationError(
-			() => tx<SqlParamType[]>`
+		return yield* runStatement(
+			(tx) => tx<SqlParamType[]>`
 				SELECT format_type("type"."oid", NULL) AS "name",
 					"type"."oid" IN ('json'::regtype, 'jsonb'::regtype) AS "isJson",
 					"type"."typcategory" = 'A' AS "isArray",

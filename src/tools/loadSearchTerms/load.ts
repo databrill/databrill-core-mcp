@@ -15,7 +15,7 @@ import { type ProductSelection, productSelectionPredicate, resolveProductsForSto
 import { type ResolvedStore, resolveStores, StoreSpecError } from "../../resolveStores.ts";
 import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
-import { withReadTransaction } from "../../sqlGuardrails.ts";
+import { makeLimitedQueryRunner, withReadTransaction } from "../../sqlGuardrails.ts";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import {
 	caseOverRef,
@@ -251,8 +251,9 @@ export function loadSearchTerms(
 		const when = yield* Effect.fromResult(parseWhenIntervalOrDuration(params.when));
 		const explicitRange = when.kind === "explicit" ? yield* Effect.fromResult(validateRange(when.interval)) : null;
 
-		const loaded = yield* withReadTransaction(sql, hooks, (tx) =>
+		const loaded = yield* withReadTransaction(sql, hooks, (runStatement) =>
 			Effect.gen(function* () {
+				const tx = yield* makeLimitedQueryRunner(runStatement);
 				const stores = yield* resolveStores(params.stores, tx);
 				const freshness = yield* loadStoreFreshness(tx, stores);
 				let dateDataLatest: string | null = null;

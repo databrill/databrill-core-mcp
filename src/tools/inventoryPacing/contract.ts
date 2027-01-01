@@ -64,6 +64,7 @@ export const inventoryPacingTool = {
 		"marketplace's row sets the shared stock against that marketplace's sales alone and its runway reads longer " +
 		"than the stock supports. Never add stock across those marketplaces.",
 	inputSchema,
+	narrowingAdvice: "Select fewer stores, or call loadInventory, which takes products and limit.",
 	run: (args: Record<string, unknown>, sql: Sql) =>
 		Effect.flatMap(Effect.fromResult(parseParams(args)), (params) => loadInventoryPacing(params, sql)),
 };

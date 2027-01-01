@@ -22,5 +22,6 @@ export const listTablesTool = {
 		`Migration bookkeeping tables are not listed. ${HIDDEN_BOOKKEEPING_TABLE_NAME_RULE} ` +
 		"Only the caller's own schema is visible — never another workspace's, never the system catalog.",
 	inputSchema,
+	narrowingAdvice: "This tool has no way to narrow the request. Ask the operator of this connection.",
 	run: (_args: Record<string, unknown>, sql: Sql, hooks?: McpToolHooks) => listTables(sql, hooks),
 };

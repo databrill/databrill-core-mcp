@@ -9,9 +9,9 @@
 import { resolveProducts, resolveProductsForStores } from "../../productSelection.ts";
 import { CATALOG_ROWS_SQL } from "../../catalogRows.ts";
 import { Effect } from "effect";
-import type { Sql } from "postgres";
-import { tryPromiseOrOperationError } from "../../effectErrors.ts";
+import type { Sql, TransactionSql } from "postgres";
 import { resolveStores } from "../../resolveStores.ts";
+import { makeLoaderQueryRunner, runLoaderStatement } from "../../runLoaderStatement.ts";
 import { createRowAccumulator, envelopeByteLength, MAX_RESULT_BYTES } from "../../sqlGuardrails.ts";
 import {
 	COLUMNS_AVAILABLE,
@@ -32,8 +32,9 @@ const TABLES = [
 ] as const;
 
 /** List the catalogue at a chosen grain using an injected workspace connection. */
-export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effect<LoadProductsResult, Error> {
+export function loadProducts(params: LoadProductsParams, pool: Sql): Effect.Effect<LoadProductsResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		const level = params.level ?? "family";
 		const columns = yield* Effect.fromResult(parseColumns(params.columns, level));
 		const limit = params.limit ?? 200;
@@ -44,8 +45,9 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 		if (!Number.isSafeInteger(offset) || offset < 0) {
 			return yield* Effect.fail(new Error("offset must be a non-negative safe integer"));
 		}
-		const relations = yield* tryPromiseOrOperationError(
-			() =>
+		const relations = yield* runLoaderStatement(
+			pool,
+			(sql) =>
 				sql<{ name: string; present: boolean }[]>`
 			SELECT name, to_regclass(quote_ident(name)) IS NOT NULL AS present FROM unnest(${[
 				...TABLES,
@@ -102,33 +104,33 @@ export function loadProducts(params: LoadProductsParams, sql: Sql): Effect.Effec
 		const search = params.search?.toLowerCase() ?? "";
 		const ontology =
 			present.has("brand_config_ontology_category") && present.has("brand_config_ontology_variant")
-				? yield* tryPromiseOrOperationError(
-						() =>
+				? yield* runLoaderStatement(
+						pool,
+						(sql) =>
 							sql<{ populated: boolean }[]>`
 				SELECT EXISTS(SELECT 1 FROM brand_config_ontology_category) AND
 				EXISTS(SELECT 1 FROM brand_config_ontology_variant) AS populated`,
 					)
 				: [];
-		const query = buildRows(level, sql, products !== null);
-		// Look up only the current ASIN/country when its catalog parent is missing.
-		const fallback = present.has("amzreport_SALES_AND_TRAFFIC__skuByDay")
-			? sql`SELECT t."parentAsin" AS parent
+		const results = yield* runLoaderStatement(pool, (sql) => {
+			const query = buildRows(level, sql, products !== null);
+			// Look up only the current ASIN/country when its catalog parent is missing.
+			const fallback = present.has("amzreport_SALES_AND_TRAFFIC__skuByDay")
+				? sql`SELECT t."parentAsin" AS parent
 				FROM "amzreport_SALES_AND_TRAFFIC__skuByDay" t JOIN scope s
 				ON s.merchant = t."merchantId" AND s.marketplace = t."marketplaceId"
 				WHERE c.parent IS NULL AND i.country IS NOT NULL
 					AND t."childAsin" = i.asin AND s.country = i.country
 					AND t."parentAsin" <> ''
 				ORDER BY t.date DESC, s.merchant COLLATE "C", t.sku COLLATE "C" LIMIT 1`
-			: sql`SELECT NULL::text AS parent WHERE false`;
-		const [result] = yield* tryPromiseOrOperationError(
-			() =>
-				sql<
-					{
-						total: number;
-						unassigned: number;
-						data: Record<string, unknown>[];
-					}[]
-				>`
+				: sql`SELECT NULL::text AS parent WHERE false`;
+			return sql<
+				{
+					total: number;
+					unassigned: number;
+					data: Record<string, unknown>[];
+				}[]
+			>`
 			WITH scope AS (SELECT * FROM jsonb_to_recordset(${sql.json(scope)})
 				AS s(merchant text, marketplace text, country text, rank int)),
 			catalog AS (
@@ -182,15 +184,15 @@ WHERE p.asin = i.asin AND (i.country IS NULL OR p.country = i.country)))
 					(${search} = '' OR strpos(lower(coalesce(title, '')), ${search}) > 0))`
 				} AS unassigned,
 				coalesce((SELECT jsonb_agg(to_jsonb(page) ORDER BY key1 COLLATE "C", key2 COLLATE "C", key3 COLLATE "C") FROM page), '[]'::jsonb) AS data
-		`,
-		);
+		`;
+		});
 		const fullMeta = {
 			...meta,
 			stores: level === "family" ? [] : stores.map((store) => `${store.merchantId}-${store.countryCode}`),
 			titleCountryPriority: countries,
-			totalCount: result?.total ?? 0,
-			unassignedCount: result?.unassigned ?? 0,
-			ontologyPopulated: ontology[0]?.populated ?? false,
+			totalCount: results.reduce((sum, row) => sum + row.total, 0),
+			unassignedCount: results.reduce((sum, row) => sum + row.unassigned, 0),
+			ontologyPopulated: ontology.some((row) => row.populated),
 		};
 		// Reserve using maximum row-count digits and the longer truncation spelling.
 		const reserve = yield* Effect.fromResult(
@@ -201,7 +203,8 @@ WHERE p.asin = i.asin AND (i.country IS NULL OR p.country = i.country)))
 			byteLimit: MAX_RESULT_BYTES,
 			envelopeReserveBytes: reserve,
 		});
-		const projected = (result?.data ?? []).map((row) =>
+		const resultRows = results.flatMap((result) => result.data);
+		const projected = resultRows.map((row) =>
 			Object.fromEntries(columns.map((column) => [column, row[column] ?? null])),
 		);
 		yield* Effect.fromResult(accumulator.add(projected));
@@ -211,7 +214,7 @@ WHERE p.asin = i.asin AND (i.country IS NULL OR p.country = i.country)))
 	});
 }
 
-function buildRows(level: ProductLevel, sql: Sql, hasProducts: boolean) {
+function buildRows(level: ProductLevel, sql: TransactionSql, hasProducts: boolean) {
 	// summaries is an object in stored catalog rows, not the SP-API array.
 	switch (level) {
 		case "family":

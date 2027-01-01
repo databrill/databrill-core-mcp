@@ -35,6 +35,13 @@ export function getSql(connectionString: string): Result.Result<Sql, Error> {
 			// Otherwise the `describe` in `sqlParams.ts` leaves a named prepared statement on the
 			// connection for each statement text, and a transaction pooler cannot serve named statements.
 			prepare: false,
+			// Supavisor before 2.10, in transaction mode, does not answer a query sent before the previous one on
+			// that connection is answered.
+			max_pipeline: 1,
+			// Seconds between connection attempts while the database cannot be reached. postgres.js rejects every query
+			// at once until they have passed, so with its own maximum of 20 seconds calls would go on failing that long
+			// after the database is back.
+			backoff: (retries) => Math.min(3 ** retries / 100, 1.5),
 		}),
 	);
 }

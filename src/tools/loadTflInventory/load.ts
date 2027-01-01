@@ -9,11 +9,12 @@
  */
 
 import { Effect, Result } from "effect";
-import { tryOrOperationError, tryPromiseOrOperationError } from "../../effectErrors.ts";
+import { tryOrOperationError } from "../../effectErrors.ts";
 import type { Sql } from "postgres";
 import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { sql as ksql, type SqlBool } from "kysely";
 import { runCompiled } from "../../runCompiled.ts";
+import { makeLoaderQueryRunner, runLoaderStatement } from "../../runLoaderStatement.ts";
 import type { LoadTflInventoryParams, LoadTflInventoryResult, TflInventoryRow, TflSkuMapping } from "./types.ts";
 
 const REQUIRED_TABLES = [
@@ -23,6 +24,15 @@ const REQUIRED_TABLES = [
 ] as const;
 const DEFAULT_LIMIT = 250;
 const MAX_LIMIT = 1000;
+
+/** Tell the caller that more rows match than `limit` let through, and how to see them. */
+function tflTruncationNotice(limit: number): string {
+	const raiseAdvice = limit < MAX_LIMIT ? `, or raise limit (maximum ${MAX_LIMIT})` : "";
+	return (
+		"More rows match than were returned, and their exact number is unknown. Narrow the request with products, " +
+		`warehouses or maxAvailable${raiseAdvice}.`
+	);
+}
 
 function optionalTokens(value: string | undefined): readonly string[] | null {
 	if (value === undefined) {
@@ -103,6 +113,8 @@ function emptyResult(asOf: string | null, limit: number, missingTables: readonly
 			rowCount: 0,
 			limit,
 			isTruncated: false,
+			truncatedBy: null,
+			notice: null,
 			quantityTotal: 0,
 			allocatedTotal: 0,
 			availableTotal: 0,
@@ -114,24 +126,26 @@ function emptyResult(asOf: string | null, limit: number, missingTables: readonly
 
 export function loadTflInventory(
 	params: LoadTflInventoryParams,
-	sql: Sql,
+	pool: Sql,
 ): Effect.Effect<LoadTflInventoryResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		const asOf = yield* Effect.fromResult(parseDate(params.asOf));
 		const products = optionalTokens(params.products);
 		const warehouses = optionalTokens(params.warehouses);
 		const maxAvailable = yield* Effect.fromResult(parseMaxAvailable(params.maxAvailable));
 		const limit = yield* Effect.fromResult(parseLimit(params.limit));
 
-		const presentRows = yield* tryPromiseOrOperationError(
-			() =>
+		const presentRows = yield* runLoaderStatement(
+			pool,
+			(sql) =>
 				sql<Array<{ readonly tableName: string }>>`
 		SELECT "table_name" AS "tableName"
 		FROM "information_schema"."tables"
 		WHERE "table_schema" = ANY(current_schemas(false))
 			AND "table_name" IN ${sql([...REQUIRED_TABLES])}
 	`,
-		).pipe(Effect.uninterruptible);
+		);
 		const present = new Set(presentRows.map((row) => row.tableName));
 		const missingTables = REQUIRED_TABLES.filter((table) => !present.has(table));
 		if (missingTables.length > 0) {
@@ -297,6 +311,8 @@ export function loadTflInventory(
 				rowCount: data.length,
 				limit,
 				isTruncated,
+				truncatedBy: isTruncated ? "rows" : null,
+				notice: isTruncated ? tflTruncationNotice(limit) : null,
 				quantityTotal: data.reduce((sum, row) => sum + row.quantity, 0),
 				allocatedTotal: data.reduce((sum, row) => sum + row.allocated, 0),
 				availableTotal: data.reduce((sum, row) => sum + row.available, 0),

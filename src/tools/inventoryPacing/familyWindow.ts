@@ -8,10 +8,13 @@
  * source.
  */
 
-import { createCanonicalQueryBuilder, MISSING_FAMILY } from "@jsr/databrill__core-pg-kysely/canonical";
+import {
+	type CanonicalQueryRunner,
+	createCanonicalQueryBuilder,
+	MISSING_FAMILY,
+} from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect } from "effect";
 import { sql as ksql } from "kysely";
-import type postgres from "postgres";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { groupByWith } from "../../groupByWith.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
@@ -44,7 +47,7 @@ function familyKey(row: FamilyAgg): string {
 }
 
 export function loadFamilyWindow(
-	sql: postgres.Sql,
+	sql: CanonicalQueryRunner,
 	merchantIds: string[],
 	since: string,
 ): Effect.Effect<FamilyAgg[], Error> {

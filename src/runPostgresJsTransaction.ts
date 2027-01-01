@@ -1,7 +1,14 @@
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Logger } from "effect";
 import type { Sql, TransactionSql } from "postgres";
+import { withConnectionRetry } from "./dbConnectionResilience.ts";
 import { causeToRejection, causeWithoutInterrupts, combineCauses } from "./effectCompat.ts";
 import { exitValue, toError, tryOrOperationError } from "./effectErrors.ts";
+
+/**
+ * The loggers of `withLogfmtLogger`, writing to stderr. `Logger.LogToStderr` does not do it, because
+ * `Logger.consoleLogFmt` writes to stdout whatever it says.
+ */
+const STDERR_LOGGERS = new Set([Logger.withConsoleError(Logger.formatLogFmt), Logger.tracerLogger]);
 
 /**
  * Run an Effect inside a PostgreSQL transaction using the postgres.js client library.
@@ -20,12 +27,32 @@ import { exitValue, toError, tryOrOperationError } from "./effectErrors.ts";
  * protected from interruption remains awaited. This function does not send a
  * PostgreSQL cancellation request or close the pool.
  *
+ * While the database cannot be reached, opening the transaction is retried. postgres.js rejects `sql.begin` at once
+ * then, and until its backoff has passed. Once `body` has started, nothing is retried, so it never runs twice. A
+ * retry is logged to stderr, because stdout carries the protocol of the stdio server and the output of the CLI.
+ *
  * @param sql - postgres.js pool used to open the transaction.
  * @param mode - Transaction options passed to `sql.begin`, such as "read only" or "".
  * @param body - Effect-producing callback given the reserved transaction connection.
  * @returns A lazy Effect with the body's result, its failure Cause, or a postgres.js Error.
  */
-export function runPostgresJsTransaction<A, E, R>(
+export function runPostgresJsTransaction<A, E extends Error, R>(
+	sql: Sql,
+	mode: string,
+	body: (tx: TransactionSql) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | Error, R> {
+	return Effect.suspend(() => {
+		let bodyStarted = false;
+		const transaction = runTransactionOnce(sql, mode, (tx) => {
+			bodyStarted = true;
+			return body(tx);
+		});
+		return withConnectionRetry(transaction, { canRepeat: () => !bodyStarted });
+	}).pipe(Effect.provideService(Logger.CurrentLoggers, STDERR_LOGGERS));
+}
+
+/** One attempt of {@link runPostgresJsTransaction}. */
+function runTransactionOnce<A, E extends Error, R>(
 	sql: Sql,
 	mode: string,
 	body: (tx: TransactionSql) => Effect.Effect<A, E, R>,
@@ -106,8 +133,8 @@ export function runPostgresJsTransaction<A, E, R>(
 							);
 						},
 					);
-				// postgres.js has no AbortSignal API here. Interrupt the owned callback through
-				// the signal, then wait for postgres.js to finish ROLLBACK before release.
+				// Interrupt the owned callback through the signal, then wait for postgres.js to
+				// finish ROLLBACK before release.
 				return Effect.andThen(
 					Effect.sync(() => {
 						cancelled = true;

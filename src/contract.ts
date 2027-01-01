@@ -31,11 +31,16 @@ export interface McpTool {
 	 * `hooks` is optional and most tools ignore it; a tool that opens a transaction
 	 * runs `hooks.assertIdentity` as that transaction's first statement.
 	 */
-	readonly run: (args: Record<string, unknown>, sql: Sql, hooks?: McpToolHooks) => Effect.Effect<unknown, Error>;
+	readonly run: (args: Record<string, unknown>, sql: Sql, hooks?: McpToolHooks) => Effect.Effect<object, Error>;
 	/** Optional workspace feature flag required before this tool is listed or callable. */
 	readonly feature?: string;
 	/** Which kind of connection this tool must be handed. Absent means `"read"`. */
 	readonly access?: McpToolAccess;
+	/**
+	 * How to ask this tool for a smaller answer, for the notice that replaces a result over the response limit.
+	 * Absent means that the tool's own filters say enough.
+	 */
+	readonly narrowingAdvice?: string;
 }
 
 /**

@@ -79,5 +79,6 @@ export const salesDropDiagnosisTool = {
 		"store with too little history, no sales in both windows, or no data in the last 14 days is left out. " +
 		"Reads the client database.",
 	inputSchema,
+	narrowingAdvice: "Select fewer stores, or set skipInventory to true, which leaves the inventory flags out.",
 	run: (args: Record<string, unknown>, sql: Sql) => load(parseConfig(args), sql),
 };

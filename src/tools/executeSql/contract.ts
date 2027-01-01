@@ -51,7 +51,7 @@ export const executeSqlTool = {
 		"Use listTables and describeTable first to discover the schema. EXPLAIN is supported and returns " +
 		"the plan as rows (one row per plan line, or a single parsed row with FORMAT JSON), as are SHOW " +
 		"and other statements that return rows without modifying data. Runs in a READ ONLY transaction " +
-		`with a ${STATEMENT_TIMEOUT_MS}ms statement timeout; results are capped by row count and by ` +
+		`with a statement timeout of at most ${STATEMENT_TIMEOUT_MS}ms; results are capped by row count and by ` +
 		`the ${MAX_RESULT_BYTES}-byte size of the compact JSON response (metadata included), and the ` +
 		"result says explicitly when and why it was truncated. meta.command reports the Postgres " +
 		"command tag of the statement that ran, or null when a cap stopped the read before the tag arrived. " +

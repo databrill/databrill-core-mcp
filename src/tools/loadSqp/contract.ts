@@ -74,9 +74,14 @@ export const loadSqpTool = {
 		"impressions. Rows whose search term Amazon's report leaves empty are " +
 		"excluded from both the period totals and the keyword list: the empty term stands for a different, unnamed " +
 		"search in each period and marketplace, so it cannot be added up like a named term. Bucketed by the report's " +
-		"WEEK or MONTH timeUnit, across the requested marketplaces. Reads the client DB " +
+		"WEEK or MONTH timeUnit, across the requested marketplaces. The keyword list is a top-N: " +
+		"meta.totalKeywordCount is how many search queries matched, meta.limit the keywordLimit that applied, and when " +
+		"meta.isTruncated is true, meta.truncatedBy is 'rows' and meta.notice says how to see the others. Reads the client DB " +
 		"(amzreport_SEARCH_QUERY_PERFORMANCE).",
 	inputSchema,
+	narrowingAdvice:
+		"Select fewer stores, products or dates, or set a lower keywordLimit, which applies only to keywords and " +
+		"not to periods.",
 	run: (args: Record<string, unknown>, sql: Sql) =>
 		Effect.flatMap(Effect.fromResult(parseParams(args)), (params) => loadSqp(params, sql)),
 };

@@ -7,7 +7,12 @@
  *
  * Every store is summarised on its own: stock, units and spend are never added across merchants or marketplaces.
  */
-import { createCanonicalQueryBuilder, MISSING_FAMILY, probeRelations } from "@jsr/databrill__core-pg-kysely/canonical";
+import {
+	type CanonicalQueryRunner,
+	createCanonicalQueryBuilder,
+	MISSING_FAMILY,
+	probeRelations,
+} from "@jsr/databrill__core-pg-kysely/canonical";
 import { Array, Effect, Result } from "effect";
 import { sql as ksql } from "kysely";
 import type { Sql } from "postgres";
@@ -18,6 +23,7 @@ import { groupByWith } from "../../groupByWith.ts";
 import { makeCompositeKey } from "../../makeCompositeKey.ts";
 import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import { runCompiled } from "../../runCompiled.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import { jsonbInt, jsonbText } from "../../sqlJson.ts";
 import { loadAds, UNRESOLVED_ASIN } from "../loadAds/loadAds.ts";
 import { calcStoreTodays, parseLimit, parseProductTokens, parseStores } from "../loadAmazonFbaStockouts/load.ts";
@@ -98,8 +104,9 @@ export function parseVelocityDays(value: number | undefined): Result.Result<numb
 }
 
 /** Load current stock, velocity, runway and ad spend of the selected stores using an injected connection. */
-export function loadInventory(params: LoadInventoryParams, sql: Sql): Effect.Effect<LoadInventoryResult, Error> {
+export function loadInventory(params: LoadInventoryParams, pool: Sql): Effect.Effect<LoadInventoryResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		const storesSpec = yield* Effect.fromResult(parseStores(params.stores));
 		const velocityDays = yield* Effect.fromResult(parseVelocityDays(params.velocityDays));
 		const limit = yield* Effect.fromResult(parseLimit(params.limit));
@@ -127,7 +134,7 @@ export function loadInventory(params: LoadInventoryParams, sql: Sql): Effect.Eff
 				days: velocityDays,
 				dateLastCompleted,
 			});
-			const ads = yield* loadStoreAdSpend({ sql, readOptional, store, dates: sales });
+			const ads = yield* loadStoreAdSpend({ pool, readOptional, store, dates: sales });
 			const key = storeKey(store);
 			storeFacts.push({
 				stockRows: stock.get(key) ?? [],
@@ -259,7 +266,7 @@ interface StoreFacts {
 }
 
 interface ReadInput {
-	readonly sql: Sql;
+	readonly sql: CanonicalQueryRunner;
 	readonly db: CanonicalDb;
 	readonly readOptional: ReadOptional;
 }
@@ -491,13 +498,13 @@ interface StoreAdSpend {
 
 /** Ad spend per advertised ASIN from `loadAds`; unknown when the store's ad data ends before the window. */
 function loadStoreAdSpend(input: {
-	readonly sql: Sql;
+	readonly pool: Sql;
 	readonly readOptional: ReadOptional;
 	readonly store: ResolvedStore;
 	readonly dates: InventoryDateRange;
 }): Effect.Effect<StoreAdSpend, Error> {
 	return Effect.gen(function* () {
-		const { sql, readOptional, store, dates } = input;
+		const { pool, readOptional, store, dates } = input;
 		const ads = yield* readOptional(
 			ADS_TABLES,
 			loadAds(
@@ -506,7 +513,7 @@ function loadStoreAdSpend(input: {
 					when: `${dates.dateFirst}/${dates.dateLast}`,
 					groupBy: "asin",
 				},
-				sql,
+				pool,
 			),
 		);
 		const adDateLast = ads?.meta.dateDataLatest ?? null;

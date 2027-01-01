@@ -358,7 +358,7 @@ export function resolveWorkspace<W extends DirectoryWorkspace>(
 }
 
 /** A JSON-friendly summary of the configured workspaces, for the listWorkspaces tool. */
-export function summarizeConfig(config: WorkspaceDirectory): unknown {
+export function summarizeConfig(config: WorkspaceDirectory): object {
 	return {
 		workspaces: Object.values(config.workspaces).map((w) => ({
 			wsid: w.wsid,

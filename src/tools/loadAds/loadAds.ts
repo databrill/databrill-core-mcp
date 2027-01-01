@@ -21,6 +21,7 @@ import { type ResolvedStore, resolveStores } from "../../resolveStores.ts";
 import type { DateInterval } from "../../DateInterval.ts";
 import { calcWhenDateInterval, parseWhenIntervalOrDuration } from "../../resolveWhenDateInterval.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import {
 	kyselySbAggregateHasPerAsinTwin_Product01,
 	kyselySbAggregateHasPerAsinTwin_SAP,
@@ -168,10 +169,10 @@ function distinctMerchants(stores: readonly ResolvedStore[]): ResolvedStore[] {
  * Resolves a `when` to a day interval for the advertising tools.
  *
  * @param whenStr - The tool's `when` text.
- * @param sql - The tenant connection, queried only for a duration alone.
+ * @param sql - Runs the query, which only a duration alone needs.
  * @returns The interval. A duration alone ends on the latest day with ad data, and fails when there is none.
  */
-export function resolveWhen(whenStr: string, sql: postgres.Sql): Effect.Effect<DateInterval, Error> {
+export function resolveWhen(whenStr: string, sql: CanonicalQueryRunner): Effect.Effect<DateInterval, Error> {
 	return Effect.gen(function* () {
 		const request = yield* Effect.fromResult(parseWhenIntervalOrDuration(whenStr));
 		if (request.kind === "explicit") {
@@ -891,48 +892,46 @@ function query2Base(
 	joins: QueryJoins,
 	country: Expression<string | null>,
 ) {
-	return (
-		sbAsinLookup(db, stores)
-			.selectFrom("amzadapi_reports_v1__product01__byDay as r")
-			.leftJoin("sb_asin_lookup as sb_lookup", (join) =>
-				join.onRef("r.adId", "=", "sb_lookup.adId").onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"),
-			)
-			.$if(joins.needsCampaignJoin, (qb) =>
-				qb.leftJoin("amzadapi_exports_v1__campaign as camp", (join) =>
-					join
-						.onRef("r.campaignId", "=", "camp.campaignId")
-						.onRef("r.merchantId", "=", "camp.merchantId")
-						.onRef("r.marketplaceId", "=", "camp.marketplaceId"),
-				),
-			)
-			.$if(joins.needsAdJoin, (qb) =>
-				qb.leftJoin("amzadapi_exports_v1__ad as ad", (join) =>
-					join
-						.onRef("r.adId", "=", "ad.adId")
-						.onRef("r.merchantId", "=", "ad.merchantId")
-						.onRef("r.marketplaceId", "=", "ad.marketplaceId"),
-				),
-			)
-			// For halo-in, family is on the converted product (the one that received halo)
-			.$if(joins.needsFamilyJoin, (qb) =>
-				qb.leftJoin("brand_config_amazon_asin as fam", (join) =>
-					join.on("fam.asin", "=", resolvedAsinExprProduct01()),
-				),
-			)
-			.$if(joins.needsParentAsinJoin, (qb) =>
-				qb.leftJoin(catalogRows().as("cat"), (join) =>
-					join.on("cat.asin", "=", resolvedAsinExprProduct01()).on("cat.country", "=", country),
-				),
-			)
-			.$if(joins.needsCampFiltJoin, (qb) =>
-				qb.leftJoin("amzadapi_exports_v1__campaign as camp_filt", (join) =>
-					join
-						.onRef("r.campaignId", "=", "camp_filt.campaignId")
-						.onRef("r.merchantId", "=", "camp_filt.merchantId")
-						.onRef("r.marketplaceId", "=", "camp_filt.marketplaceId"),
-				),
-			)
-	);
+	return sbAsinLookup(db, stores)
+		.selectFrom("amzadapi_reports_v1__product01__byDay as r")
+		.leftJoin("sb_asin_lookup as sb_lookup", (join) =>
+			join.onRef("r.adId", "=", "sb_lookup.adId").onRef("r.marketplaceId", "=", "sb_lookup.marketplaceId"),
+		)
+		.$if(joins.needsCampaignJoin, (qb) =>
+			qb.leftJoin("amzadapi_exports_v1__campaign as camp", (join) =>
+				join
+					.onRef("r.campaignId", "=", "camp.campaignId")
+					.onRef("r.merchantId", "=", "camp.merchantId")
+					.onRef("r.marketplaceId", "=", "camp.marketplaceId"),
+			),
+		)
+		.$if(joins.needsAdJoin, (qb) =>
+			qb.leftJoin("amzadapi_exports_v1__ad as ad", (join) =>
+				join
+					.onRef("r.adId", "=", "ad.adId")
+					.onRef("r.merchantId", "=", "ad.merchantId")
+					.onRef("r.marketplaceId", "=", "ad.marketplaceId"),
+			),
+		)
+		// For halo-in, family is on the converted product (the one that received halo)
+		.$if(joins.needsFamilyJoin, (qb) =>
+			qb.leftJoin("brand_config_amazon_asin as fam", (join) =>
+				join.on("fam.asin", "=", resolvedAsinExprProduct01()),
+			),
+		)
+		.$if(joins.needsParentAsinJoin, (qb) =>
+			qb.leftJoin(catalogRows().as("cat"), (join) =>
+				join.on("cat.asin", "=", resolvedAsinExprProduct01()).on("cat.country", "=", country),
+			),
+		)
+		.$if(joins.needsCampFiltJoin, (qb) =>
+			qb.leftJoin("amzadapi_exports_v1__campaign as camp_filt", (join) =>
+				join
+					.onRef("r.campaignId", "=", "camp_filt.campaignId")
+					.onRef("r.merchantId", "=", "camp_filt.merchantId")
+					.onRef("r.marketplaceId", "=", "camp_filt.marketplaceId"),
+			),
+		);
 }
 
 function buildQuery2(
@@ -1238,8 +1237,9 @@ export function calcAdConversionRate({
 // Main entry point
 // ---------------------------------------------------------------------------
 
-export function loadAds(params: LoadAdsParams, sql: postgres.Sql): Effect.Effect<LoadAdsResult, Error> {
+export function loadAds(params: LoadAdsParams, pool: postgres.Sql): Effect.Effect<LoadAdsResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		// Validate required fields
 		if (!params.stores) return yield* Effect.fromResult(fail("stores is required"));
 		if (!params.when) return yield* Effect.fromResult(fail("when is required"));

@@ -10,6 +10,7 @@ import type postgres from "postgres";
 import type { AdMetrics } from "../../AdMetrics.ts";
 import { sinceDaysAgo } from "../../clientData.ts";
 import { groupByWith } from "../../groupByWith.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import { summarizeAdMetrics } from "../../summarizeAdMetrics.ts";
 import { resolveStores } from "../../resolveStores.ts";
 import { effectiveVelocityDays, loadLowInventory } from "./lowInventory.ts";
@@ -182,9 +183,10 @@ function resolveConfig(p: LoadInventoryPacingParams): PacingConfig {
 
 export function loadInventoryPacing(
 	params: LoadInventoryPacingParams,
-	sql: postgres.Sql,
+	pool: postgres.Sql,
 ): Effect.Effect<LoadInventoryPacingResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		if (!params.stores) return yield* Effect.fail(new Error("stores is required"));
 		const config = resolveConfig(params);
 

@@ -23,6 +23,7 @@ import {
 import type { DayMetric } from "../../clientData.ts";
 import { countryCodeToMarketplaceInfo } from "../../amazonConstants.ts";
 import type { ResolvedStore } from "../../resolveStores.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import { loadLowInventory } from "../inventoryPacing/lowInventory.ts";
 import type { LowInventoryRow } from "../inventoryPacing/types.ts";
 import type { ContributingSignal, DropCause, InventoryFlag, LoadConfig, StoreDiagnosis, WindowAgg } from "./types.ts";
@@ -322,8 +323,9 @@ function attachInventory(diagnoses: StoreDiagnosis[], rows: LowInventoryRow[], r
 	}
 }
 
-export function load(config: LoadConfig, sql: Sql): Effect.Effect<StoreDiagnosis[], Error> {
+export function load(config: LoadConfig, pool: Sql): Effect.Effect<StoreDiagnosis[], Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		const lookback = config.recentDays + config.baselineDays;
 
 		const merchantIds = yield* discoverMerchantIds(sql);

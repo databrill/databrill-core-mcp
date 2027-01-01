@@ -31,6 +31,11 @@
  * periods would produce a keyword row made of unrelated searches that also
  * takes a top-N slot.
  *
+ * The keyword statement counts its own groups with a window function, which
+ * Postgres evaluates after GROUP BY and before LIMIT. `totalKeywordCount` is
+ * therefore the number of search queries the same statement matched, under the
+ * same filters.
+ *
  * Verifying the repeated-constant assumption on a workspace that looks off:
  *   SELECT count(*) FROM (
  *     SELECT 1 FROM "amzreport_SEARCH_QUERY_PERFORMANCE"
@@ -48,6 +53,7 @@ import type postgres from "postgres";
 import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
+import { makeLoaderQueryRunner } from "../../runLoaderStatement.ts";
 import { resolveStores } from "../../resolveStores.ts";
 import { resolveWhen } from "../loadAds/loadAds.ts";
 import {
@@ -125,8 +131,19 @@ export function parseKeywordLimit(value: number | undefined): Result.Result<numb
 	});
 }
 
-export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect<LoadSqpResult, Error> {
+/** Tell the caller that the keyword list is the top of a longer one, and how to see more of it. */
+function keywordNotice(totalKeywordCount: number, keywordLimit: number): string {
+	const raiseAdvice = keywordLimit < MAX_KEYWORD_LIMIT ? `raise keywordLimit (maximum ${MAX_KEYWORD_LIMIT}) or ` : "";
+	return (
+		`Returned ${keywordLimit} of ${totalKeywordCount} matching search queries, ordered by market impressions: ` +
+		`the effective keywordLimit is ${keywordLimit}. To see others, ${raiseAdvice}` +
+		"select fewer products, stores or dates."
+	);
+}
+
+export function loadSqp(params: LoadSqpParams, pool: postgres.Sql): Effect.Effect<LoadSqpResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		if (!params.stores) {
 			return yield* Effect.fromResult(fail("stores is required"));
 		}
@@ -230,6 +247,7 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 				.selectFrom("per_query")
 				.select((eb) => [
 					eb.ref("searchQuery").as("q"),
+					eb.fn.countAll<string>().over().as("totalKeywordCount"),
 					eb.fn.sum<string>("ourImpressions").as("ourImpressions"),
 					eb.fn.sum<string>("marketImpressions").as("marketImpressions"),
 					eb.fn.sum<string>("ourClicks").as("ourClicks"),
@@ -241,11 +259,15 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 				])
 				.groupBy("searchQuery")
 				.orderBy("marketImpressions", (ob) => ob.desc())
+				.orderBy("searchQuery")
 				.limit(keywordLimit)
 				.compile(),
 		);
 
 		const keywords: SqpKeywordRow[] = keywordRows.map((r) => ({ q: r.q, ...sqpCounts(r) }));
+		// Every row repeats the same total. No row means that no search query matched.
+		const totalKeywordCount = Number(keywordRows[0]?.totalKeywordCount ?? 0);
+		const isTruncated = totalKeywordCount > keywords.length;
 
 		return {
 			meta: {
@@ -255,6 +277,11 @@ export function loadSqp(params: LoadSqpParams, sql: postgres.Sql): Effect.Effect
 				timeUnit,
 				periodCount: periods.length,
 				keywordCount: keywords.length,
+				limit: keywordLimit,
+				totalKeywordCount,
+				isTruncated,
+				truncatedBy: isTruncated ? "rows" : null,
+				notice: isTruncated ? keywordNotice(totalKeywordCount, keywordLimit) : null,
 			},
 			periods,
 			keywords,

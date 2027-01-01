@@ -17,10 +17,9 @@
  * The window edge: when the last row before `dateFirst` closed at zero, the FNSKU was already out from that
  * day at the latest. Its episode has no `stockoutDate`; `outOnOrBefore` is that row's date.
  */
-import type { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
+import type { CanonicalQueryRunner, createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect } from "effect";
 import { sql as ksql } from "kysely";
-import type { Sql } from "postgres";
 import { runCompiled } from "../../runCompiled.ts";
 import type { AmazonFbaStockoutEpisodeDraft } from "./types.ts";
 
@@ -55,7 +54,7 @@ export interface AmazonFbaStockoutFirstHistoryRowInStock {
  * `firstRowsInStock`, both for the merge with the ledger in `load.ts`.
  */
 export function loadStockoutsFromFbaInventoryHistory(input: {
-	readonly sql: Sql;
+	readonly sql: CanonicalQueryRunner;
 	readonly db: CanonicalDb;
 	readonly merchantId: string;
 	readonly marketplaceId: string;

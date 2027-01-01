@@ -26,7 +26,6 @@
  */
 
 import { Effect, Result } from "effect";
-import { tryPromiseOrOperationError } from "../../effectErrors.ts";
 import type { Sql } from "postgres";
 import type { McpToolHooks } from "../../toolHooks.ts";
 import { withReadTransaction } from "../../sqlGuardrails.ts";
@@ -69,18 +68,18 @@ export function describeTable(
 	return Effect.gen(function* () {
 		const table = yield* Effect.fromResult(parseTable(params.table));
 
-		return yield* withReadTransaction(sql, hooks, (tx) =>
+		return yield* withReadTransaction(sql, hooks, (runStatement) =>
 			Effect.gen(function* () {
-				const schemaRows = yield* tryPromiseOrOperationError(
-					() =>
+				const schemaRows = yield* runStatement(
+					(tx) =>
 						tx<Array<{ readonly schemas: readonly string[] }>>`
 			SELECT current_schemas(false) AS "schemas"
 		`,
 				);
-				const schemas = [...(schemaRows[0]?.schemas ?? [])];
+				const schemas = schemaRows.flatMap((row) => row.schemas);
 
-				const rows = yield* tryPromiseOrOperationError(
-					() =>
+				const rows = yield* runStatement(
+					(tx) =>
 						tx<DbColumnRow[]>`
 			WITH "resolved" AS (
 				SELECT "table_schema"

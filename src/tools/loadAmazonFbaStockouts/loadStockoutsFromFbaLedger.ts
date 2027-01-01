@@ -41,11 +41,10 @@
  * `dateFirst` to the latest inventory pool's last day; its rows are read in the same range read and go no
  * further than naming it.
  */
-import type { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
+import type { CanonicalQueryRunner, createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { Effect } from "effect";
 import { sql as ksql, type RawBuilder } from "kysely";
 import { DateTime } from "luxon";
-import type { Sql } from "postgres";
 import { canonicalCountryCode } from "../../amazonConstants.ts";
 import { makeCompositeKey } from "../../makeCompositeKey.ts";
 import { runCompiled } from "../../runCompiled.ts";
@@ -153,7 +152,7 @@ interface LedgerEpisodeDates {
  * Drafts and store meta are keyed by marketplace id.
  */
 export function loadStockoutsFromFbaLedger(input: {
-	readonly sql: Sql;
+	readonly sql: CanonicalQueryRunner;
 	readonly db: CanonicalDb;
 	readonly merchantId: string;
 	readonly dateFirst: string;

@@ -1,3 +1,5 @@
+import type { TruncationCap } from "../../sqlGuardrails.ts";
+
 export interface TflSkuMapping {
 	readonly sku: string;
 	readonly qtyMultiplier: number;
@@ -38,6 +40,9 @@ export interface LoadTflInventoryResult {
 		readonly rowCount: number;
 		readonly limit: number;
 		readonly isTruncated: boolean;
+		readonly truncatedBy: Extract<TruncationCap, "rows"> | null;
+		/** Says that more rows match and how to narrow the request; null when every row was returned. */
+		readonly notice: string | null;
 		readonly quantityTotal: number;
 		readonly allocatedTotal: number;
 		readonly availableTotal: number;

@@ -16,9 +16,8 @@
 
 import { Effect } from "effect";
 import { isMissingRelationOrColumn } from "./effectErrors.ts";
-import type { Sql } from "postgres";
 import type { DateTime } from "luxon";
-import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
+import { type CanonicalQueryRunner, createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { sql as ksql } from "kysely";
 import { countryCodeToMarketplaceInfo, marketplaceIdToMarketplaceInfo } from "./amazonConstants.ts";
 import { currentDateTime } from "./currentDateTime.ts";
@@ -29,7 +28,7 @@ import { jsonbInt } from "./sqlJson.ts";
 // ─── identity (from the client DB) ──────────────────────────────────
 
 /** Active merchant IDs for this client, from `amazon_merchant`. */
-export function discoverMerchantIds(sql: Sql): Effect.Effect<string[], Error> {
+export function discoverMerchantIds(sql: CanonicalQueryRunner): Effect.Effect<string[], Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
 		const rows = yield* runCompiled(sql, () =>
@@ -45,7 +44,7 @@ export function discoverMerchantIds(sql: Sql): Effect.Effect<string[], Error> {
 }
 
 /** Canonical-country set of the client's real, active stores, from `amazon_store`. */
-export function discoverConfiguredCountries(sql: Sql): Effect.Effect<Set<string>, Error> {
+export function discoverConfiguredCountries(sql: CanonicalQueryRunner): Effect.Effect<Set<string>, Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
 		const rows = yield* runCompiled(sql, () =>
@@ -171,7 +170,11 @@ function isoDate(d: string | Date): string {
  * Total daily sales per site since `since` (inclusive), from ALL_ORDERS.
  * Uses `item_price - item_promotion_discount` (net of coupons/deals).
  */
-function loadDailySalesBySite(sql: Sql, merchantIds: string[], since: string): Effect.Effect<DailySales[], Error> {
+function loadDailySalesBySite(
+	sql: CanonicalQueryRunner,
+	merchantIds: string[],
+	since: string,
+): Effect.Effect<DailySales[], Error> {
 	return Effect.gen(function* () {
 		const now = yield* currentDateTime;
 		const db = createCanonicalQueryBuilder();
@@ -223,7 +226,11 @@ function loadDailySalesBySite(sql: Sql, merchantIds: string[], since: string): E
 }
 
 /** Daily advertising metrics per site since `since`, from the placement report. */
-function loadDailyAdBySite(sql: Sql, merchantIds: string[], since: string): Effect.Effect<DailyAd[], Error> {
+function loadDailyAdBySite(
+	sql: CanonicalQueryRunner,
+	merchantIds: string[],
+	since: string,
+): Effect.Effect<DailyAd[], Error> {
 	return Effect.gen(function* () {
 		const db = createCanonicalQueryBuilder();
 		const rows = yield* runCompiled(sql, () =>
@@ -282,7 +289,7 @@ function loadDailyAdBySite(sql: Sql, merchantIds: string[], since: string): Effe
  * than failing. Sales come from ALL_ORDERS (net, fresh); sessions only exist here.
  */
 function loadDailySessionsBySite(
-	sql: Sql,
+	sql: CanonicalQueryRunner,
 	merchantIds: string[],
 	since: string,
 ): Effect.Effect<DailySessions[], Error> {
@@ -462,7 +469,11 @@ export function sinceDaysAgo(n: number): Effect.Effect<string> {
 }
 
 /** Load + merge the per-store daily series for this client. */
-export function loadStoreSeries(sql: Sql, merchantIds: string[], since: string): Effect.Effect<StoreDaily[], Error> {
+export function loadStoreSeries(
+	sql: CanonicalQueryRunner,
+	merchantIds: string[],
+	since: string,
+): Effect.Effect<StoreDaily[], Error> {
 	return Effect.gen(function* () {
 		const [sales, ad, sessions] = yield* Effect.all(
 			[

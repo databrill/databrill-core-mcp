@@ -20,6 +20,7 @@ src/
   sqlGuardrails.ts         # SQL execution restrictions shared by the four SQL tools
   sqlParams.ts             # binds the values of executeSql and writeSql
   authoredError.ts         # errors whose message may reach the caller
+  toolResponse.ts          # response limit on every MCP tool call
   tools/load*/             # ads, search terms, traffic, SQP, rank, economics, products, inventory, FBA stockouts, and TFL inventory
   tools/inventoryPacing/   # Amazon inventory-to-ad action; superseded by loadInventory
   tools/salesDropDiagnosis/ {types,load,render,contract}.ts
@@ -94,6 +95,12 @@ an Effect inside an Effect, and `yield* Effect.fromResult(…)` for a `Result` (
 application boundary. Constructing a database program does not query or acquire
 a pool.
 
+Every statement of a metric loader runs in a read-only transaction of its own, which
+PostgreSQL ends after 60 seconds, so a loader takes a `Sql` pool and may use several of its
+connections at once. A statement that reaches the limit fails the call with
+`SQL error 57014`; no partial result is returned. `loadSearchTerms` reads in one
+transaction instead, with the 15 seconds per statement of the SQL tools.
+
 `registerTools` returns `Result<void, Error>` after registering the SDK handlers.
 It accepts connection resolvers returning `Effect<Sql, Error>` or
 `Result<Sql, Error>`; hosted lookups are synchronous while a local provider may
@@ -102,6 +109,16 @@ wait for concurrent teardown. Optional `getHooks` callbacks return plain
 `Effect<void, Error>`. SDK request handlers execute async dispatch with the
 request's cancellation signal. The synchronous list handler returns its concrete
 protocol result directly.
+
+A frontend that limits a whole tool call passes `beginCall`, which returns the time the
+call has left, a signal that aborts it and two callbacks: one that receives the
+connection `getSql` chose, and one for when the call has settled. An overdue call starts
+no further statement, its running statement is ended by PostgreSQL, and its answer is an
+error that begins with `The tool call reached the server's time limit.`, also when the
+result was ready just after it. If a write was committed or feedback was submitted,
+the error says so. The call settles after its work has ended. The CLI and the stdio
+server set no limit on a whole call. `beginCall` must return its failures: the
+response limit below does not cover an error that it throws.
 
 `createSqlProvider(config)` constructs an empty provider. Repeated and concurrent
 `getSqlForArgs` executions share each workspace's acquired pool. Execute
@@ -203,6 +220,45 @@ CLIENT=exampleclient AGENCY_REPO=~/src/agency-repo bun run test/parity_salesDrop
   to `registerTools`. The hosted MCP server supplies it; local stdio does not.
   It accepts only a `message` and sends it as the signed-in user's feedback. A
   problem that needs an answer goes to Contact support, under Help in DataBrill.
+
+## Response limit
+
+An MCP response carries a tool's whole result or none of it. The limit is 2 MiB
+(2097152 bytes), measured over the compact JSON text of the result in UTF-8. A
+longer result is refused: the call returns `isError: true`, and its text is a small
+JSON object that holds no part of the result.
+
+```json
+{
+	"error": "RESULT_TOO_LARGE",
+	"meta": {
+		"byteLimit": 2097152,
+		"isTruncated": true,
+		"truncatedBy": "bytes",
+		"toolCompleted": true,
+		"notice": "The whole result was left out because its JSON text exceeds the limit of 2097152 bytes. This is not an empty answer. Select fewer stores, or call loadInventory, which takes products and limit."
+	}
+}
+```
+
+`meta.notice` gives the tool's own way to narrow the request, or says that it has
+none. For a tool that writes, it says that the operation completed and must not be
+repeated.
+
+A second code, `ERROR_TEXT_TOO_LARGE`, stands for a failed call whose error text is
+over the limit; after a failed write, establish whether the write took effect before
+repeating it. A call that names an unknown tool fails with a protocol error, whose
+message has the same limit.
+
+Neither code replaces the error of an overdue call. That error stays a
+sentence that names the server's time limit. Where a message or the result of a
+committed write would take it over the limit, it says that the text was left out.
+
+`executeSql`, `writeSql` and `loadProducts` stop adding rows before the limit and
+return the rows that fit, with `meta.isTruncated` and `meta.truncatedBy`.
+
+The limit applies to MCP responses. The CLI and a direct call of a loader return the
+whole result.
 
 ## Search-term analysis
 
@@ -331,7 +387,9 @@ What bounds these tools, in order of importance:
    SIMPLE protocol when no bind parameters are passed, and the simple protocol
    executes stacked statements — every statement here goes through `.cursor()`
    instead, and there is no fetch-all path); a `READ ONLY` transaction for reads;
-   `SET LOCAL statement_timeout` from a constant that no caller can influence; a
+   `SET LOCAL statement_timeout` of 15 seconds, or of the time the frontend says the
+   call has left when that is shorter, which no caller can influence
+   (`meta.statementTimeoutMs` always gives the 15 seconds, the maximum); a
    row cap and a 2 MiB cap on the compact JSON text of the whole result —
    `meta` and the `data` array together, as the MCP response encodes them — with
    the result naming which cap truncated it.
@@ -348,7 +406,9 @@ What bounds these tools, in order of importance:
 The tools never inspect SQL text to decide whether a statement may run. SQL
 parsing is defeated by functions and `DO` blocks and is never a security boundary
 here. Errors are reduced to the Postgres `code`, `message` and `position`; driver
-errors, which carry the host and port, never reach the client.
+errors, which carry the host and port, never reach the client. A `writeSql` error
+from Postgres means the write was rolled back; when the connection is lost during
+the commit, the error says that the write may or may not have been applied.
 
 Each tool has an `access` of `"read" | "write"` (absent means `"read"`) and
 receives the client the frontend hands it. No tool opens, selects or

@@ -21,6 +21,7 @@ export interface ExecuteSqlResult {
 		/** The effective row cap for this call (the request's, or the default). */
 		readonly limit: number;
 		readonly byteLimit: number;
+		/** The longest the statement may run. A hosted call with less time left than this gets a shorter limit. */
 		readonly statementTimeoutMs: number;
 		readonly isTruncated: boolean;
 		/** Which cap truncated the result, or `null` when it is complete. */

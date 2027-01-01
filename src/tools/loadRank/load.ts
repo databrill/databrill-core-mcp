@@ -19,13 +19,13 @@
  * `amazon_browse_node` where that table exists, 0 a top-level department, which
  * that table does not name, so its key is its `categoryName`.
  */
-import { type ProductSelection, resolveProductsForStores } from "../../productSelection.ts";
+import { resolveProducts } from "../../productSelection.ts";
 import { Effect, Result } from "effect";
-import { tryPromiseOrOperationError } from "../../effectErrors.ts";
 import postgres from "postgres";
 import { createCanonicalQueryBuilder } from "@jsr/databrill__core-pg-kysely/canonical";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { runCompiled } from "../../runCompiled.ts";
+import { makeLoaderQueryRunner, runLoaderStatement } from "../../runLoaderStatement.ts";
 import { resolveStores } from "../../resolveStores.ts";
 import { resolveWhen } from "../loadAds/loadAds.ts";
 import type { LoadRankParams, LoadRankResult, RankCategoryKind, RankPoint } from "./types.ts";
@@ -47,47 +47,53 @@ function isBrowseNodeId(categoryKind: RankCategoryKind, category: string): boole
 	return categoryKind === "subcategory" && /^\d+$/.test(category);
 }
 
-export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effect<LoadRankResult, Error> {
+export function loadRank(params: LoadRankParams, pool: postgres.Sql): Effect.Effect<LoadRankResult, Error> {
 	return Effect.gen(function* () {
+		const sql = yield* makeLoaderQueryRunner(pool);
 		if (!params.stores) return yield* Effect.fromResult(fail("stores is required"));
 		if (!params.when) return yield* Effect.fromResult(fail("when is required"));
 
 		const stores = yield* resolveStores(params.stores, sql);
-		const countries = [...new Set(stores.map((s) => s.countryCode))]; // uppercase, e.g. DE
-		// Every store of a country is in that country's marketplace.
-		const marketplaceIdByCountry = new Map(stores.map((s) => [s.countryCode, s.marketplaceId]));
 		const range = yield* resolveWhen(params.when, sql);
 
-		let asins: ProductSelection | null = null;
-		if (params.products) {
-			asins = yield* resolveProductsForStores(params.products, sql, stores);
-			if (asins.size === 0) return yield* Effect.fromResult(fail("products resolved to zero ASINs"));
+		// Every store of a country is in that country's marketplace. A parent ASIN has its own children in each.
+		const marketplaces: {
+			readonly country: string; // uppercase, e.g. DE
+			readonly marketplaceId: string;
+			readonly asins: readonly string[] | null; // null without a products filter
+		}[] = [];
+		for (const store of new Map(stores.map((s) => [s.countryCode, s])).values()) {
+			const country = store.countryCode;
+			const asins = params.products ? yield* resolveProducts(params.products, sql, { country }) : null;
+			if (asins?.length === 0) return yield* Effect.fromResult(fail("products resolved to zero ASINs"));
+			marketplaces.push({ country, marketplaceId: store.marketplaceId, asins });
 		}
 
 		// Which per-marketplace rank tables actually exist?
-		// These direct driver calls cannot be cancelled; finish each before releasing the connection.
-		const wanted = countries.map((c) => `amazon_sales_rank__${c.toLowerCase()}`);
-		const existRows = yield* tryPromiseOrOperationError(
-			() =>
+		const wanted = marketplaces.map((m) => `amazon_sales_rank__${m.country.toLowerCase()}`);
+		const existRows = yield* runLoaderStatement(
+			pool,
+			(sql) =>
 				sql<Array<{ table_name: string }>>`
 		SELECT table_name FROM information_schema.tables
 		WHERE table_schema = ANY(current_schemas(false)) AND table_name IN ${sql(wanted)}
 	`,
-		).pipe(Effect.uninterruptible);
+		);
 		const existing = new Set(existRows.map((r) => r.table_name));
 
 		// Subcategory names come from amazon_browse_node, which not every client DB
 		// has — resolve names only when it's present, else fall back to the code.
-		const browseRows = yield* tryPromiseOrOperationError(
-			() =>
+		const browseRows = yield* runLoaderStatement(
+			pool,
+			(sql) =>
 				sql<Array<{ exists: boolean }>>`
 		SELECT EXISTS (
 			SELECT 1 FROM information_schema.tables
 			WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'amazon_browse_node'
 		) AS exists
 	`,
-		).pipe(Effect.uninterruptible);
-		const hasBrowseNode = browseRows[0]?.exists === true;
+		);
+		const hasBrowseNode = browseRows.some((row) => row.exists);
 
 		// One builder for the whole invocation: it is where a future
 		// `.withSchema(workspaceSchema)` would attach.
@@ -97,13 +103,12 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 		const present: string[] = [];
 		const missing: string[] = [];
 
-		for (const country of countries) {
+		for (const { country, marketplaceId, asins } of marketplaces) {
 			const table = `amazon_sales_rank__${country.toLowerCase()}`;
 			if (!existing.has(table)) {
 				missing.push(country);
 				continue;
 			}
-			const marketplaceId = marketplaceIdByCountry.get(country) ?? country;
 			const tz = marketplaceIdToMarketplaceInfo[marketplaceId]?.timeZone;
 			if (tz === undefined) {
 				return yield* Effect.fromResult(fail(`No time zone is known for marketplace ${marketplaceId}`));
@@ -119,10 +124,9 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 			// one with the greatest "time" wins. The days are computed in the subquery, so
 			// DISTINCT ON and ORDER BY name a column rather than repeating an expression with
 			// its own time-zone parameter, which would not match.
-			const selectedAsins = asins?.get(marketplaceId);
-			const asinFilter = asins === null ? sql`` : sql`AND asin = ANY(${[...(selectedAsins ?? [])]}::text[])`;
-			const rows = yield* tryPromiseOrOperationError(
-				() =>
+			const rows = yield* runLoaderStatement(
+				pool,
+				(sql) =>
 					sql<
 						Array<{
 							asin: string;
@@ -148,11 +152,11 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 				) AS d(day)
 				WHERE r."time" < (${range.dateLast}::date + 1)::timestamp AT TIME ZONE ${tz}
 					AND r."lastSeenAt" >= (${range.dateFirst}::date)::timestamp AT TIME ZONE ${tz}
-					${asinFilter}
+					${asins === null ? sql`` : sql`AND asin = ANY(${[...asins]}::text[])`}
 			) s
 			ORDER BY asin, "categoryId", day, "time" DESC
 		`,
-			).pipe(Effect.uninterruptible);
+			);
 
 			// Resolve browse-node subcategory codes → display names for this marketplace.
 			const numeric = [
@@ -166,9 +170,9 @@ export function loadRank(params: LoadRankParams, sql: postgres.Sql): Effect.Effe
 			if (hasBrowseNode && numeric.length > 0) {
 				// The digit STRINGS are bound, not `Number(...)`: `amazon_browse_node.id`
 				// is `int8`, whose select type is `string`, so a `number[]` operand does
-				// not type-check. Nothing changes on the wire — postgres.js infers OID 0
-				// (unspecified) for both a number and a string, and Postgres resolves it
-				// against the `int8` column either way.
+				// not type-check. Nothing changes on the wire: postgres.js leaves the type of
+				// a number and of a string to Postgres, which resolves it against the `int8`
+				// column.
 				const nameRows = yield* runCompiled(sql, () =>
 					db
 						.selectFrom("amazon_browse_node")

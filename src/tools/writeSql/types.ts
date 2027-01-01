@@ -23,6 +23,7 @@ export interface WriteSqlResult {
 		 * `rowsAffected`; it never holds back the write itself.
 		 */
 		readonly returnedRowCount: number;
+		/** The longest the statement may run. A hosted call with less time left than this gets a shorter limit. */
 		readonly statementTimeoutMs: number;
 		readonly isTruncated: boolean;
 		/** Which cap truncated the returned rows, or `null` when they all fit. */

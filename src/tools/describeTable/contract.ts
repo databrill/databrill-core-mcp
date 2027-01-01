@@ -37,6 +37,9 @@ export const describeTableTool = {
 		"name and pass it back unchanged; every name listTables reports is accepted here. " +
 		`A name outside the supported domain is refused rather than reported missing. ${SUPPORTED_TABLE_NAME_RULE}`,
 	inputSchema,
+	narrowingAdvice:
+		"This tool describes one table and has no way to narrow the request further. Ask the operator of this " +
+		"connection.",
 	run: (args: Record<string, unknown>, sql: Sql, hooks?: McpToolHooks) =>
 		describeTable(parseParams(args), sql, hooks),
 };

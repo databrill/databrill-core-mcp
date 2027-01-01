@@ -40,8 +40,8 @@ import { tryOrOperationError } from "./effectErrors.ts";
  * Execute a compiled query or compilation function on `runner`, refusing a query that binds nothing.
  * A compilation function runs when the Effect executes; thrown errors become typed failures.
  *
- * `runner` is the injected postgres.js `Sql`, which satisfies
- * `CanonicalQueryRunner` structurally — pass it straight in.
+ * A metric loader passes the runner of `makeLoaderQueryRunner` or `makeLimitedQueryRunner`, which give each
+ * statement its time limit, and never the injected `Sql`.
  */
 export function runCompiled<O>(
 	runner: CanonicalQueryRunner,

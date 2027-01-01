@@ -28,9 +28,12 @@ import { catalogRows as catalogSelection } from "../../catalogRows.ts";
 import { Effect } from "effect";
 import { currentDateTime } from "../../currentDateTime.ts";
 import { isMissingRelationOrColumn } from "../../effectErrors.ts";
-import type postgres from "postgres";
 import { DateTime } from "luxon";
-import { createCanonicalQueryBuilder, MISSING_FAMILY } from "@jsr/databrill__core-pg-kysely/canonical";
+import {
+	type CanonicalQueryRunner,
+	createCanonicalQueryBuilder,
+	MISSING_FAMILY,
+} from "@jsr/databrill__core-pg-kysely/canonical";
 import { type ExpressionBuilder, sql as ksql, type Kysely } from "kysely";
 import { marketplaceIdToMarketplaceInfo } from "../../amazonConstants.ts";
 import { isoDateParam, runCompiled } from "../../runCompiled.ts";
@@ -67,7 +70,7 @@ function noFnSkuKey(eb: FbaSummaryEb) {
 }
 
 export function loadLowInventory(
-	sql: postgres.Sql,
+	sql: CanonicalQueryRunner,
 	stores: readonly ResolvedStore[],
 	velocityDaysRequested: number,
 ): Effect.Effect<LowInventoryRow[], Error> {
